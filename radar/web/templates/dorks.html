@@ -8,8 +8,8 @@
   <form method="get" action="/dorks" class="row">
     <label>Family:
       <select name="family">
-        <option value="">All (A-F)</option>
-        {% for f in ['A','B','C','D','E','F'] %}
+        <option value="">All (A-H)</option>
+        {% for f in ['A','B','C','D','E','F','G','H'] %}
         <option value="{{ f }}" {{ 'selected' if family == f else '' }}>Family {{ f }}</option>
         {% endfor %}
       </select>

@@ -34,6 +34,21 @@ DEFAULT_URLSCAN_QUERIES: list[tuple[str, str, str]] = [
         'page.domain:(*.go.id OR *.ac.id OR *.sch.id) AND page.title:("Slot" OR "Gacor" OR "Togel" OR "Maxwin")',
         "compromised_site",
     ),
+    (
+        "id_piracy_streaming",
+        'page.title:("LK21" OR "Layarkaca21" OR "Rebahin" OR "Idlix" OR "IndoXXI" OR "Nonton Film Sub Indo" OR "Nodrakor") AND date:>now-14d',
+        "piracy",
+    ),
+    (
+        "id_piracy_anime_komik_sports",
+        'page.title:("Otakudesu" OR "Samehadaku" OR "Komikcast" OR "Baca Komik" OR "Score808" OR "BGIBola" OR "NobarTV") AND date:>now-14d',
+        "piracy",
+    ),
+    (
+        "id_adult_portals",
+        'page.title:("Bokep Indo" OR "JAV Sub Indo" OR "Simontok" OR "Nekopoi" OR "Film Semi Sub Indo") AND date:>now-14d',
+        "adult",
+    ),
 ]
 
 

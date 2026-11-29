@@ -17,26 +17,44 @@ from radar.verify.decision import assign_dup_risk_and_wave
 MAX_BULK_BATCH_SIZE = 20
 
 
-def get_exportable_targets(session: Session, *, wave: int | None = None) -> list[Target]:
+CORE_WAVES = (1, 2, 3)
+EXPORTABLE_WAVES = (1, 2, 3, 4)
+
+
+def get_exportable_targets(
+    session: Session,
+    *,
+    wave: int | None = None,
+    waves: tuple[int, ...] | list[int] | None = None,
+) -> list[Target]:
     """
     Return valid, unsubmitted, non-pooled targets that pass the event format validator (§5 & §9).
-    Pooled (`awaiting_second_look`) and `do_not_submit` targets are NEVER exported.
+    Pooled (`awaiting_second_look`), `do_not_submit`, and Hold (wave 5) targets are NEVER exported.
     """
-    stmt = select(Target).where(
-        Target.verification_status.in_(["auto_valid", "manual_valid"]),
-        Target.do_not_submit.is_(False),
-        Target.submission_status != "submitted",
+    stmt = (
+        select(Target)
+        .where(
+            Target.verification_status.in_(["auto_valid", "manual_valid"]),
+            Target.do_not_submit.is_(False),
+            Target.submission_status != "submitted",
+        )
+        .order_by(Target.priority.desc(), Target.first_seen_at.asc())
     )
-    if wave is not None:
-        stmt = stmt.where(Target.wave == wave)
-    stmt = stmt.order_by(Target.priority.desc(), Target.first_seen_at.asc())
     candidates = session.execute(stmt).scalars().all()
+
+    allowed_waves: set[int]
+    if wave is not None:
+        allowed_waves = {wave}
+    elif waves is not None:
+        allowed_waves = set(waves)
+    else:
+        allowed_waves = set(EXPORTABLE_WAVES)
 
     valid: list[Target] = []
     for t in candidates:
         if t.wave is None:
             assign_dup_risk_and_wave(t)
-        if wave is not None and t.wave != wave:
+        if t.wave not in allowed_waves:
             continue
         ok, _errs = validate_submission_url(t.submit_url)
         if ok:
@@ -44,14 +62,39 @@ def get_exportable_targets(session: Session, *, wave: int | None = None) -> list
     return valid
 
 
-def build_wave_plan(session: Session, *, wave: int | None = None) -> dict[str, Any]:
-    """Group exportable targets into bulk batches of <=20 and single-entry items with notes."""
-    targets = get_exportable_targets(session, wave=wave)
+def build_wave_plan(
+    session: Session,
+    *,
+    wave: int | None = None,
+    include_adult_piracy: bool = False,
+) -> dict[str, Any]:
+    """
+    Group exportable targets into bulk batches of <=20 and single-entry items with notes.
+    When `wave` is None:
+      - `include_adult_piracy=False` (default): Core waves 1-3 only (excludes Wave 4 Adult & Piracy).
+      - `include_adult_piracy=True`: All exportable waves 1-4.
+    """
+    all_valid = get_exportable_targets(session, waves=EXPORTABLE_WAVES)
+    wave_counts: dict[str, int] = {
+        "core": sum(1 for t in all_valid if t.wave in CORE_WAVES),
+        "1": sum(1 for t in all_valid if t.wave == 1),
+        "2": sum(1 for t in all_valid if t.wave == 2),
+        "3": sum(1 for t in all_valid if t.wave == 3),
+        "4": sum(1 for t in all_valid if t.wave == 4),
+        "all": len(all_valid),
+    }
+
+    if wave is not None:
+        targets = [t for t in all_valid if t.wave == wave]
+    elif include_adult_piracy:
+        targets = all_valid
+    else:
+        targets = [t for t in all_valid if t.wave in CORE_WAVES]
 
     bulk_targets: list[Target] = []
     single_targets: list[Target] = []
     for t in targets:
-        if t.wave == 3 or t.submission_note or t.cloaking_detected or t.judge_visible is False:
+        if t.wave == 3 or t.cloaking_detected or t.judge_visible is False:
             single_targets.append(t)
         else:
             bulk_targets.append(t)
@@ -66,6 +109,7 @@ def build_wave_plan(session: Session, *, wave: int | None = None) -> dict[str, A
         "single_count": len(single_targets),
         "batches": batches,
         "singles": single_targets,
+        "wave_counts": wave_counts,
     }
 
 

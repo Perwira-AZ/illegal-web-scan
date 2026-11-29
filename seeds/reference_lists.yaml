@@ -72,6 +72,23 @@ lists:
     - {value: "linkedin.com", meta: {reason: "platform_root"}}
     - {value: "play.google.com", meta: {reason: "app_store"}}
     - {value: "apps.apple.com", meta: {reason: "app_store"}}
+    # Legal streaming, anime, manga & review platforms (false-positive protection for Piracy)
+    - {value: "netflix.com", meta: {reason: "legal_streaming"}}
+    - {value: "vidio.com", meta: {reason: "legal_streaming"}}
+    - {value: "disneyplus.com", meta: {reason: "legal_streaming"}}
+    - {value: "hotstar.com", meta: {reason: "legal_streaming"}}
+    - {value: "viu.com", meta: {reason: "legal_streaming"}}
+    - {value: "iq.com", meta: {reason: "legal_streaming"}}
+    - {value: "wetv.vip", meta: {reason: "legal_streaming"}}
+    - {value: "primevideo.com", meta: {reason: "legal_streaming"}}
+    - {value: "crunchyroll.com", meta: {reason: "legal_streaming"}}
+    - {value: "bilibili.tv", meta: {reason: "legal_streaming"}}
+    - {value: "visionplus.id", meta: {reason: "legal_streaming"}}
+    - {value: "webtoons.com", meta: {reason: "legal_comics"}}
+    - {value: "mangaplus.shueisha.co.jp", meta: {reason: "legal_comics"}}
+    - {value: "imdb.com", meta: {reason: "review_db"}}
+    - {value: "myanimelist.net", meta: {reason: "review_db"}}
+    - {value: "anilist.co", meta: {reason: "review_db"}}
 
   official_brand_domains:
     # Banks

@@ -25,6 +25,17 @@ DEFAULT_CRTSH_PATTERNS: list[tuple[str, str]] = [
     ("%danakaget%", "phishing"),
     ("%bansos%", "phishing"),
     ("%pinjol%", "illegal_lending"),
+    # Wave 4: Piracy & Adult rotating mirrors
+    ("%lk21%", "piracy"),
+    ("%indoxxi%", "piracy"),
+    ("%rebahin%", "piracy"),
+    ("%idlix%", "piracy"),
+    ("%otakudesu%", "piracy"),
+    ("%komikcast%", "piracy"),
+    ("%score808%", "piracy"),
+    ("%bgibola%", "piracy"),
+    ("%bokep%", "adult"),
+    ("%nekopoi%", "adult"),
 ]
 
 

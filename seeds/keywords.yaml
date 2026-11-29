@@ -93,6 +93,87 @@ keywords:
   - {term: "mybca", category: phishing, kind: brand, weight: 3}
   - {term: "etilang", category: phishing, kind: brand, weight: 2.5}
 
+  # Adult (consenting adult content — Wave 4)
+  - {term: "bokep indo", category: adult, kind: text, weight: 3}
+  - {term: "bokep indonesia", category: adult, kind: text, weight: 3}
+  - {term: "nonton bokep", category: adult, kind: text, weight: 3}
+  - {term: "streaming bokep", category: adult, kind: text, weight: 3}
+  - {term: "bokep terbaru", category: adult, kind: text, weight: 3}
+  - {term: "bokep viral", category: adult, kind: text, weight: 3}
+  - {term: "jav sub indo", category: adult, kind: text, weight: 3}
+  - {term: "jav uncensored", category: adult, kind: text, weight: 3}
+  - {term: "film semi sub indo", category: adult, kind: text, weight: 2.5}
+  - {term: "nonton film semi", category: adult, kind: text, weight: 2.5}
+  - {term: "hentai sub indo", category: adult, kind: text, weight: 3}
+  - {term: "doujin sub indo", category: adult, kind: text, weight: 2.5}
+  - {term: "nekopoi", category: adult, kind: text, weight: 3}
+  - {term: "simontok", category: adult, kind: text, weight: 2.5}
+  - {term: "doodstream bokep", category: adult, kind: text, weight: 3}
+  - {term: "asupan pemersatu bangsa", category: adult, kind: text, weight: 2.5}
+  - {term: "bokep", category: adult, kind: domain_token, weight: 3}
+  - {term: "simontok", category: adult, kind: domain_token, weight: 2.5}
+  - {term: "nekopoi", category: adult, kind: domain_token, weight: 3}
+  - {term: "javsub", category: adult, kind: domain_token, weight: 2.5}
+  - {term: "javhd", category: adult, kind: domain_token, weight: 2.5}
+  - {term: "filmsemi", category: adult, kind: domain_token, weight: 2.5}
+
+  # Piracy (illegal streaming, anime/manga, sports, cracked software — Wave 4)
+  - {term: "nonton film sub indo", category: piracy, kind: text, weight: 3}
+  - {term: "streaming film sub indo", category: piracy, kind: text, weight: 3}
+  - {term: "download film sub indo", category: piracy, kind: text, weight: 3}
+  - {term: "nonton drakor sub indo", category: piracy, kind: text, weight: 3}
+  - {term: "layarkaca21", category: piracy, kind: text, weight: 3}
+  - {term: "lk21", category: piracy, kind: text, weight: 3}
+  - {term: "dunia21", category: piracy, kind: text, weight: 3}
+  - {term: "indoxxi", category: piracy, kind: text, weight: 3}
+  - {term: "rebahin", category: piracy, kind: text, weight: 3}
+  - {term: "idlix", category: piracy, kind: text, weight: 3}
+  - {term: "filmapik", category: piracy, kind: text, weight: 3}
+  - {term: "bioskopkeren", category: piracy, kind: text, weight: 3}
+  - {term: "juraganfilm", category: piracy, kind: text, weight: 3}
+  - {term: "nodrakor", category: piracy, kind: text, weight: 3}
+  - {term: "dutamovie21", category: piracy, kind: text, weight: 3}
+  - {term: "terbit21", category: piracy, kind: text, weight: 3}
+  - {term: "pusatfilm21", category: piracy, kind: text, weight: 3}
+  - {term: "nonton anime sub indo", category: piracy, kind: text, weight: 2.5}
+  - {term: "streaming donghua sub indo", category: piracy, kind: text, weight: 2.5}
+  - {term: "otakudesu", category: piracy, kind: text, weight: 3}
+  - {term: "samehadaku", category: piracy, kind: text, weight: 3}
+  - {term: "kuramanime", category: piracy, kind: text, weight: 3}
+  - {term: "oploverz", category: piracy, kind: text, weight: 3}
+  - {term: "anichin", category: piracy, kind: text, weight: 2.5}
+  - {term: "baca komik gratis", category: piracy, kind: text, weight: 2.5}
+  - {term: "baca komik sub indo", category: piracy, kind: text, weight: 2.5}
+  - {term: "baca manhwa sub indo", category: piracy, kind: text, weight: 2.5}
+  - {term: "komikcast", category: piracy, kind: text, weight: 3}
+  - {term: "komikindo", category: piracy, kind: text, weight: 3}
+  - {term: "kiryuu", category: piracy, kind: text, weight: 2.5}
+  - {term: "westmanga", category: piracy, kind: text, weight: 2.5}
+  - {term: "score808", category: piracy, kind: text, weight: 3}
+  - {term: "yallashoot", category: piracy, kind: text, weight: 3}
+  - {term: "bgibola", category: piracy, kind: text, weight: 3}
+  - {term: "nobartv", category: piracy, kind: text, weight: 3}
+  - {term: "jalalive", category: piracy, kind: text, weight: 2.5}
+  - {term: "download mod apk", category: piracy, kind: text, weight: 2}
+  - {term: "software full version gratis", category: piracy, kind: text, weight: 2.5}
+  - {term: "kuyhaa", category: piracy, kind: text, weight: 2.5}
+  - {term: "bagas31", category: piracy, kind: text, weight: 2.5}
+  - {term: "lk21", category: piracy, kind: domain_token, weight: 3}
+  - {term: "dunia21", category: piracy, kind: domain_token, weight: 3}
+  - {term: "indoxxi", category: piracy, kind: domain_token, weight: 3}
+  - {term: "rebahin", category: piracy, kind: domain_token, weight: 3}
+  - {term: "idlix", category: piracy, kind: domain_token, weight: 3}
+  - {term: "filmapik", category: piracy, kind: domain_token, weight: 3}
+  - {term: "nodrakor", category: piracy, kind: domain_token, weight: 3}
+  - {term: "bioskopkeren", category: piracy, kind: domain_token, weight: 3}
+  - {term: "otakudesu", category: piracy, kind: domain_token, weight: 3}
+  - {term: "samehadaku", category: piracy, kind: domain_token, weight: 3}
+  - {term: "komikcast", category: piracy, kind: domain_token, weight: 3}
+  - {term: "komikindo", category: piracy, kind: domain_token, weight: 3}
+  - {term: "score808", category: piracy, kind: domain_token, weight: 3}
+  - {term: "bgibola", category: piracy, kind: domain_token, weight: 3}
+  - {term: "nobartv", category: piracy, kind: domain_token, weight: 3}
+
   # Negative / noise terms
   - {term: "baca juga", category: benign, kind: negative, weight: -3}
   - {term: "bahaya judi online", category: benign, kind: negative, weight: -5}

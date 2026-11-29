@@ -324,3 +324,73 @@ async def test_sandbase_free_deepseek_first_pass_zero_cost_and_gemini_fallback(d
     assert clf_fb.classifier == "gemini-3.8-flash"
     assert clf_fb.cost_usd > Decimal("0")
     assert b.spent_usd == clf_fb.cost_usd
+
+
+@pytest.mark.asyncio
+async def test_adult_and_piracy_route_to_wave4_and_purge_adult_screenshot(db_session, tmp_path):
+    # 1. Piracy site -> auto_valid into Wave 4
+    res_p = ingest_sighting(db_session, "https://lk21-nontonfilm.xyz/", collector="brave", enqueue=False)
+    tp = db_session.get(Target, res_p.target_id)
+    tp.judge_visible = True
+    fp = _make_fetch(
+        db_session,
+        tp,
+        "<html><head><title>LK21 Nonton Film Sub Indo Gratis</title></head><body>Streaming film gratis Layarkaca21 Rebahin Idlix.</body></html>",
+    )
+    rp = evaluate_rules(db_session, tp, fp)
+    assert rp.top_category == "piracy"
+    assert rp.top_score >= 6.0
+
+    p_provider = FakeProvider(
+        ClassifierVerdict(
+            category="piracy",
+            in_scope=True,
+            targets_indonesia=True,
+            confidence=0.93,
+            evidence=["LK21 streaming film sub indo gratis"],
+            summary="Indonesian illegal movie streaming mirror.",
+            submission_note="Situs streaming film bajakan LK21 sub indo gratis.",
+        )
+    )
+    clf_p = await run_classification(db_session, tp, fp, rp, pass_type="first_pass", provider=p_provider)
+    apply_decision_table(db_session, tp, rp, latest_clf=clf_p, fetch=fp)
+    assert tp.verification_status == "auto_valid"
+    assert tp.category == "piracy"
+    assert tp.wave == 4
+
+    # 2. Adult site -> auto_valid into Wave 4 AND screenshot deleted per §10 guardrail
+    res_a = ingest_sighting(db_session, "https://bokep-indo-stream.xyz/", collector="brave", enqueue=False)
+    ta = db_session.get(Target, res_a.target_id)
+    ta.judge_visible = True
+    fa = _make_fetch(
+        db_session,
+        ta,
+        "<html><head><title>Bokep Indo Terbaru JAV Sub Indo</title></head><body>Streaming bokep indo viral.</body></html>",
+    )
+    shot = tmp_path / "adult_shot.jpg"
+    shot.write_bytes(b"fake-jpg")
+    fa.screenshot_uri = str(shot)
+    db_session.flush()
+
+    ra = evaluate_rules(db_session, ta, fa)
+    assert ra.top_category == "adult"
+
+    a_provider = FakeProvider(
+        ClassifierVerdict(
+            category="adult",
+            in_scope=True,
+            targets_indonesia=True,
+            confidence=0.95,
+            evidence=["Bokep Indo streaming"],
+            summary="Indonesian adult streaming site.",
+            submission_note="Situs konten dewasa / pornografi target Indonesia.",
+        )
+    )
+    clf_a = await run_classification(db_session, ta, fa, ra, pass_type="first_pass", provider=a_provider)
+    assert fa.screenshot_uri is None
+    assert not shot.exists()
+
+    apply_decision_table(db_session, ta, ra, latest_clf=clf_a, fetch=fa)
+    assert ta.verification_status == "auto_valid"
+    assert ta.category == "adult"
+    assert ta.wave == 4

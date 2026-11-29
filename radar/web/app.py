@@ -620,7 +620,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
         db: Session = Depends(get_db),
     ):
         wave_int = int(wave) if wave.isdigit() else None
-        plan = build_wave_plan(db, wave=wave_int)
+        include_ap = wave == "all"
+        plan = build_wave_plan(db, wave=wave_int, include_adult_piracy=include_ap)
         saved_batches = (
             db.execute(select(SubmissionBatch).order_by(SubmissionBatch.created_at.desc()).limit(30))
             .scalars()

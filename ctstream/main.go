@@ -43,6 +43,17 @@ var (
 		"brimo", "danakaget", "dana-kaget", "bansos", "livinmandiri",
 		"mybca", "etilang", "beacukai", "pinjol", "danacepat",
 	}
+	// High-signal Indonesian piracy mirror tokens (Wave 4)
+	piracyTokens = []string{
+		"lk21", "layarkaca", "dunia21", "indoxxi", "indoxx1", "rebahin",
+		"idlix", "filmapik", "nodrakor", "bioskopkeren", "dutamovie",
+		"otakudesu", "samehadaku", "kuramanime", "komikcast", "komikindo",
+		"score808", "yallashoot", "bgibola", "nobartv", "jalalive",
+	}
+	// High-signal Indonesian consenting-adult mirror tokens (Wave 4)
+	adultTokens = []string{
+		"bokep", "simontok", "nekopoi", "javsub", "javindo", "filmsemi",
+	}
 	officialSkipSuffixes = []string{
 		"bri.co.id", "bca.co.id", "bni.co.id", "bankmandiri.co.id",
 		"dana.id", "ovo.id", "gojek.com", "gopay.co.id", "go.id",
@@ -90,6 +101,18 @@ func MatchDomain(raw string) (bool, string, string) {
 	for _, s := range strongJudolTokens {
 		if strings.Contains(allText, s) {
 			return true, "gambling", "strong:" + s
+		}
+	}
+
+	for _, p := range piracyTokens {
+		if strings.Contains(allText, p) {
+			return true, "piracy", "piracy:" + p
+		}
+	}
+
+	for _, a := range adultTokens {
+		if strings.Contains(allText, a) {
+			return true, "adult", "adult:" + a
 		}
 	}
 

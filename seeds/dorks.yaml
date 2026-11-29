@@ -168,3 +168,57 @@ dorks:
     canonical: '("tugas like" OR "kerja paruh waktu" OR "komisi harian") ("deposit" OR "daftar sekarang" OR "vip") (site:.xyz OR site:.top OR site:.vip OR site:.shop OR site:.cc)'
     category_hint: scam_other
     freshness: pm
+
+  # Family G: Adult content (Indonesia — Wave 4; consenting adult terms only)
+  - family: G
+    name: "Indonesian adult streaming portals (cheap TLDs)"
+    canonical: 'intitle:("bokep indo" OR "nonton bokep" OR "streaming bokep" OR "bokep terbaru" OR "jav sub indo") (site:.xyz OR site:.vip OR site:.top OR site:.site OR site:.online OR site:.my.id OR site:.cc OR site:.cfd OR site:.sbs) -berita -detik -kompas'
+    category_hint: adult
+    freshness: pm
+  - family: G
+    name: "Film semi / JAV / Hentai / Nekopoi sub indo mirrors"
+    canonical: 'intitle:("nonton film semi" OR "film semi sub indo" OR "hentai sub indo" OR "nekopoi" OR "doujin sub indo") -berita -detik -kompas'
+    category_hint: adult
+    freshness: pm
+  - family: G
+    name: "Adult mirror links on free cloud hosts & bio hubs"
+    canonical: '(site:pages.dev OR site:vercel.app OR site:netlify.app OR site:heylink.me OR site:linktr.ee OR site:s.id) ("bokep indo" OR "jav sub indo" OR "simontok" OR "doodstream bokep" OR "pemersatu bangsa")'
+    category_hint: adult
+    freshness: pm
+  - family: G
+    name: "Adult video file-host / doodstream / poophd aggregators"
+    canonical: '("doodstream" OR "poophd" OR "videy") ("bokep indo" OR "bokep viral" OR "asupan pemersatu bangsa") -berita -detik -kompas'
+    category_hint: adult
+    freshness: pw
+
+  # Family H: Piracy (illegal streaming, anime/manga, sports, cracks — Wave 4)
+  - family: H
+    name: "Illegal movie & drakor streaming mirrors (LK21 / IndoXXI / Rebahin / Idlix)"
+    canonical: 'intitle:("nonton film sub indo" OR "layarkaca21" OR "lk21" OR "rebahin" OR "idlix" OR "indoxxi" OR "dunia21" OR "filmapik") -berita -kompas -detik -cnnindonesia after:2026-10-01'
+    category_hint: piracy
+    freshness: pm
+  - family: H
+    name: "Drakor & secondary movie mirror networks (Nodrakor / Bioskopkeren / Dutamovie)"
+    canonical: 'intitle:("nonton drakor sub indo" OR "nodrakor" OR "drakorindo" OR "bioskopkeren" OR "juraganfilm" OR "dutamovie21" OR "terbit21" OR "pusatfilm21") -berita -kompas -detik'
+    category_hint: piracy
+    freshness: pm
+  - family: H
+    name: "Illegal anime & donghua sub indo portals"
+    canonical: 'intitle:("nonton anime sub indo" OR "otakudesu" OR "samehadaku" OR "anoboy" OR "kuramanime" OR "oploverz" OR "anichin" OR "streaming donghua sub indo") -berita -kompas -detik'
+    category_hint: piracy
+    freshness: pm
+  - family: H
+    name: "Illegal manga / manhwa / komik sub indo portals"
+    canonical: 'intitle:("baca komik gratis" OR "baca komik sub indo" OR "baca manhwa sub indo" OR "komikcast" OR "komikindo" OR "kiryuu" OR "westmanga" OR "bacakomik") -berita -kompas -detik'
+    category_hint: piracy
+    freshness: pm
+  - family: H
+    name: "Illegal live sports / football streaming (Score808 / YallaShoot / BGIBola / NobarTV)"
+    canonical: 'intitle:("score808" OR "yalla shoot" OR "yallashoot" OR "bgibola" OR "nobartv" OR "jalalive" OR "nonton bola gratis") ("live streaming" OR "bola" OR "liga") -berita -detik -kompas'
+    category_hint: piracy
+    freshness: pw
+  - family: H
+    name: "Cracked software, PC games & mod APK portals (Indonesia)"
+    canonical: 'intitle:("download mod apk" OR "full crack" OR "software full version gratis" OR "kuyhaa" OR "bagas31" OR "gigapurbalingga" OR "yasir252") ("gratis" OR "terbaru" OR "full version") -site:play.google.com -site:github.com -berita -kompas'
+    category_hint: piracy
+    freshness: pm

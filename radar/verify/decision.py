@@ -16,10 +16,20 @@ from radar.db.jobs import enqueue_job
 from radar.db.models import Classification, Fetch, ManualCheckType, Review, Target, utcnow
 from radar.verify.rules import RuleEvalResult
 
-OUT_OF_SCOPE_CATEGORIES = {"adult", "piracy", "other_illegal"}
+OUT_OF_SCOPE_CATEGORIES = {"other_illegal"}
+ADULT_PIRACY_CATEGORIES = {"adult", "piracy"}
 BENIGN_CATEGORIES = {"benign_news", "benign_education", "benign_official", "benign_other"}
 FRAUD_CATEGORIES = {"phishing", "investment_fraud", "scam_other"}
-ILLEGAL_IN_SCOPE = {"gambling", "illegal_lending", "phishing", "investment_fraud", "scam_other", "compromised_site"}
+ILLEGAL_IN_SCOPE = {
+    "gambling",
+    "illegal_lending",
+    "phishing",
+    "investment_fraud",
+    "scam_other",
+    "compromised_site",
+    "adult",
+    "piracy",
+}
 
 RECHECK_DELAYS_HOURS = (1, 6, 24, 72)
 
@@ -342,6 +352,9 @@ def assign_dup_risk_and_wave(target: Target) -> None:
         if target.trustpositif_status == "listed":
             target.wave = 5  # Hold until organizers confirm TrustPositif rule
             target.priority = Decimal("20")
+        elif target.category in ADULT_PIRACY_CATEGORIES:
+            target.wave = 4  # Separate Wave 4 for Adult & Piracy
+            target.priority = Decimal("60")
         elif target.cloaking_detected or target.judge_visible is False or target.target_type in ("hub_page", "redirector"):
             target.wave = 3  # Single submissions with Indonesian notes
             target.priority = Decimal("70")
@@ -560,6 +573,24 @@ def apply_decision_table(
     if clf_cat == "phishing" or "F1" in fired_codes:
         target.category = "phishing"
         return _send_manual(["BRAND_IMPERSONATION"])
+
+    # 13b. Adult & Piracy -> auto_valid when classifier confirms >= 0.85 (routed to Wave 4), else manual
+    if clf_cat in ADULT_PIRACY_CATEGORIES or rule_result.top_category in ADULT_PIRACY_CATEGORIES:
+        chosen_cat = clf_cat if clf_cat in ADULT_PIRACY_CATEGORIES else rule_result.top_category
+        target.category = chosen_cat
+        if (
+            latest_clf is not None
+            and clf_cat in ADULT_PIRACY_CATEGORIES
+            and clf_in_scope
+            and clf_conf >= 0.85
+            and not target.cloaking_detected
+        ):
+            target.verification_status = "auto_valid"
+            target.manual_checks = []
+            assign_dup_risk_and_wave(target)
+            session.flush()
+            return target
+        return _send_manual(["CLOAKING"] if target.cloaking_detected else ["AMBIGUOUS_CONTENT"])
 
     # 14. Strong band vs benign/low-conf -> CONFLICT (§6.6 row 9)
     if rule_result.band == "strong" and (

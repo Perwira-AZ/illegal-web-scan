@@ -75,6 +75,49 @@ H2_INJECTED_PATH_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Adult (consenting adult content only — CSAM is strictly blocked via PROHIBITED_CONTENT §10)
+A1_ADULT_TERMS = (
+    "bokep indo", "bokep indonesia", "video bokep", "nonton bokep", "streaming bokep",
+    "bokep terbaru", "bokep viral", "jav sub indo", "jav uncensored", "film dewasa",
+    "video dewasa", "film semi sub indo", "nonton film semi", "simontok",
+    "pemersatu bangsa", "doodstream bokep", "bokep jepang", "hentai sub indo",
+    "doujin sub indo", "nekopoi", "xnxx", "xvideos",
+)
+A2_ADULT_DOMAIN_TOKENS = (
+    "bokep", "simontok", "nekopoi", "javsub", "javindo", "javhd", "filmsemi",
+    "porn", "xxx", "hentai",
+)
+
+# Piracy (illegal movie/drakor/anime/manga/sports streaming & cracked software / mod APK)
+P1_PIRACY_TERMS = (
+    "nonton film sub indo", "streaming film sub indo", "nonton film gratis",
+    "streaming film gratis", "download film sub indo", "nonton movie sub indo",
+    "layarkaca21", "lk21", "dunia21", "indoxxi", "indoxx1", "rebahin", "idlix",
+    "filmapik", "bioskopkeren", "juraganfilm", "dutamovie21", "terbit21",
+    "pusatfilm21", "nodrakor", "drakorindo", "nonton drakor sub indo",
+    "nonton anime sub indo", "streaming donghua sub indo", "otakudesu",
+    "samehadaku", "kuramanime", "oploverz", "anoboy", "kusonime", "anichin",
+    "baca komik gratis", "baca komik sub indo", "baca manhwa sub indo",
+    "baca manga sub indo", "komikcast", "komikindo", "kiryuu", "westmanga", "bacakomik",
+)
+P2_PIRACY_DOMAIN_TOKENS = (
+    "lk21", "layarkaca", "dunia21", "indoxxi", "indoxx1", "idlix", "rebahin",
+    "filmapik", "bioskopkeren", "juraganfilm", "dutamovie", "terbit21", "pusatfilm",
+    "nodrakor", "drakorindo", "nontonfilm", "komiku", "komikcast", "komikindo",
+    "kiryuu", "westmanga", "bacakomik", "otakudesu", "samehadaku", "anoboy",
+    "kusonime", "kuramanime", "oploverz", "anichin", "score808", "yallashoot",
+    "bgibola", "nobartv", "jalalive",
+)
+P3_CRACK_TERMS = (
+    "download mod apk", "mod apk unlimited", "full crack", "software full version gratis",
+    "free download full crack", "download game pc full crack", "keygen",
+    "activator gratis", "kuyhaa", "bagas31", "gigapurbalingga", "yasir252",
+)
+P4_SPORTS_PIRACY_TERMS = (
+    "score808", "yalla shoot", "yallashoot", "bgibola", "nobartv", "nobar tv",
+    "jalalive", "nonton bola gratis", "streaming bola live gratis", "koora live",
+)
+
 N1_NEWS_TERMS = ("baca juga", "editor:", "reporter:", "pewarta:", "artikel ini telah tayang")
 N2_CAMPAIGN_TERMS = ("bahaya judi online", "satgas pemberantasan judi", "laporkan judi", "stop judi online", "edukasi anti judi")
 N3_ACADEMIC_TERMS = ("skripsi", "jurnal ilmiah", "abstrak", "abstract", "repository", "universitas", "issn")
@@ -288,6 +331,30 @@ def evaluate_rules(
     if fetch.has_hidden_links:
         add("H3", "compromised_site", 2.0, "hidden gambling links (display:none / off-screen)")
 
+    # --- Adult content (A1 - A2) ---
+    a1_hits = _first_matches(title_meta, A1_ADULT_TERMS) or _first_matches(body_text[:2000], A1_ADULT_TERMS)
+    if a1_hits:
+        add("A1", "adult", 4.0, f"adult lexicon: {', '.join(a1_hits)}")
+    a2_hits = [tok for tok in A2_ADULT_DOMAIN_TOKENS if tok in target.host]
+    if a2_hits:
+        add("A2", "adult", 2.0, f"adult domain tokens: {', '.join(a2_hits[:4])}")
+
+    # --- Piracy / illegal streaming & cracks (P1 - P3) ---
+    p1_hits = _first_matches(title_meta, P1_PIRACY_TERMS) or _first_matches(body_text[:2000], P1_PIRACY_TERMS)
+    if p1_hits:
+        add("P1", "piracy", 4.0, f"piracy streaming/komik lexicon: {', '.join(p1_hits)}")
+    p2_hits = [tok for tok in P2_PIRACY_DOMAIN_TOKENS if tok in target.host]
+    if p2_hits:
+        add("P2", "piracy", 2.0, f"piracy domain tokens: {', '.join(p2_hits[:4])}")
+    p3_hits = _first_matches(body_text[:2500], P3_CRACK_TERMS)
+    if p3_hits:
+        add("P3", "piracy", 2.0, f"crack/mod apk lexicon: {', '.join(p3_hits)}")
+    p4_hits = _first_matches(title_meta, P4_SPORTS_PIRACY_TERMS) or _first_matches(
+        body_text[:2000], P4_SPORTS_PIRACY_TERMS
+    )
+    if p4_hits:
+        add("P4", "piracy", 4.0, f"illegal sports streaming lexicon: {', '.join(p4_hits)}")
+
     # --- Negative signals (N1 - N3) ---
     neg_total = 0.0
     n1_hits = _first_matches(raw_lower, N1_NEWS_TERMS)
@@ -312,6 +379,8 @@ def evaluate_rules(
         "phishing": 0.0,
         "investment_fraud": 0.0,
         "compromised_site": 0.0,
+        "adult": 0.0,
+        "piracy": 0.0,
     }
     cat_pos_counts: dict[str, int] = {k: 0 for k in cat_scores}
 

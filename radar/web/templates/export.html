@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Export & Waves{% endblock %}
+{% block content %}
+<div class="row" style="justify-content: space-between;">
+  <h2>Wave Planner &amp; Submission Export</h2>
+  <a href="/export/writeup.csv" class="btn btn-primary">Download Write-up CSV</a>
+</div>
+<p class="muted">Bulk submission limit: 20 links per batch (3s apart). Pooled (<code>awaiting_second_look</code>) and <code>do_not_submit</code> targets are strictly excluded.</p>
+
+{% if msg %}<div class="alert alert-success">{{ msg }}</div>{% endif %}
+
+<div class="card">
+  <div class="row">
+    <span>Filter Wave:</span>
+    <a class="btn {{ 'btn-primary' if not wave_filter else '' }}" href="/export">All Ready ({{ plan.total_ready }})</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == '1' else '' }}" href="/export?wave=1">Wave 1 (00:00 High Dup Risk)</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == '2' else '' }}" href="/export?wave=2">Wave 2 (Low Dup Risk)</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == '3' else '' }}" href="/export?wave=3">Wave 3 (Singles w/ Notes)</a>
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">Ready Bulk Batches (max 20 URLs each) — {{ plan.bulk_count }} URLs</h3>
+  {% for batch in plan.batches %}
+  <div style="border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+    <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+      <strong>Batch #{{ loop.index }} ({{ batch|length }} URLs)</strong>
+      <div class="row">
+        <button type="button" onclick="copyBox('bulkBox{{ loop.index }}')">Copy URLs</button>
+        <form method="post" action="/export/batch/create" style="display:inline;">
+          <input type="hidden" name="wave" value="{{ wave_filter or 1 }}">
+          <input type="hidden" name="mode" value="bulk">
+          {% for t in batch %}<input type="hidden" name="target_ids" value="{{ t.id }}">{% endfor %}
+          <button type="submit" class="btn-primary">Lock Batch</button>
+        </form>
+      </div>
+    </div>
+    <textarea id="bulkBox{{ loop.index }}" rows="{{ [batch|length, 8]|min }}" readonly>{% for t in batch %}{{ t.submit_url }}{% if not loop.last %}
+{% endif %}{% endfor %}</textarea>
+  </div>
+  {% else %}
+    <p class="muted">No bulk-ready targets in this wave yet.</p>
+  {% endfor %}
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">Single Entries with 140-char Indonesian Notes ({{ plan.single_count }})</h3>
+  <table>
+    <thead><tr><th>URL</th><th>Category</th><th>140-char Note</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for t in plan.singles %}
+      <tr>
+        <td class="mono"><a href="/targets/{{ t.id }}">{{ t.submit_url }}</a></td>
+        <td>{{ t.category or '-' }}</td>
+        <td>{{ t.submission_note or '(no note — edit on detail page)' }}</td>
+        <td>
+          <form method="post" action="/export/batch/create">
+            <input type="hidden" name="wave" value="3">
+            <input type="hidden" name="mode" value="single">
+            <input type="hidden" name="target_ids" value="{{ t.id }}">
+            <button type="submit">Lock Single</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">No single-entry targets pending.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h3 style="margin-top: 0;">Saved Batches</h3>
+    <table>
+      <thead><tr><th>Batch</th><th>Wave</th><th>Count</th><th>Submitted</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for b in saved_batches %}
+        <tr>
+          <td>#{{ b.id }} ({{ b.mode }})</td>
+          <td>W{{ b.wave }}</td>
+          <td>{{ b.urls|length }}</td>
+          <td class="muted">{{ b.submitted_at.strftime('%m-%d %H:%M') if b.submitted_at else 'Not yet' }}</td>
+          <td>
+            {% if not b.submitted_at %}
+            <form method="post" action="/export/batch/{{ b.id }}/submitted">
+              <button type="submit" class="btn-green">Mark Submitted</button>
+            </form>
+            {% else %}
+            <span class="badge badge-green">Submitted</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="muted">No saved batches yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">Import Event Judging Statuses (6-14 Dec)</h3>
+    <p class="muted">Paste CSV/TSV lines: <code>url,valid|duplicate|rejected|pending[,reason]</code></p>
+    <form method="post" action="/export/import-status">
+      <textarea name="raw_statuses" rows="6" placeholder="https://slotgacor88.xyz,valid&#10;https://old-site.com,duplicate,already submitted"></textarea>
+      <div style="margin-top: 8px;"><button type="submit" class="btn-primary">Import Statuses</button></div>
+    </form>
+  </div>
+</div>
+
+<script>
+  function copyBox(id) {
+    const el = document.getElementById(id);
+    el.select();
+    navigator.clipboard.writeText(el.value);
+  }
+</script>
+{% endblock %}

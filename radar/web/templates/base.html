@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Radar{% endblock %} — Anti-Illegal Web</title>
+  <style>
+    :root {
+      --bg: #0f1419; --surface: #171e26; --surface-2: #1f2933; --border: #2c3845;
+      --text: #e6edf3; --muted: #8b9bb0; --accent: #3b82f6; --green: #22c55e;
+      --amber: #f59e0b; --red: #ef4444; --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5; }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    nav { background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
+    nav .brand { font-weight: 700; color: #fff; font-size: 16px; margin-right: 12px; }
+    nav a { color: var(--muted); padding: 4px 8px; border-radius: 6px; font-weight: 500; }
+    nav a.active, nav a:hover { color: #fff; background: var(--surface-2); text-decoration: none; }
+    .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--surface-2); color: var(--text); margin-left: 4px; }
+    .badge-amber { background: #451a03; color: #fbbf24; border: 1px solid #92400e; }
+    .badge-red { background: #450a0a; color: #fca5a5; border: 1px solid #991b1b; }
+    .badge-green { background: #052e16; color: #86efac; border: 1px solid #166534; }
+    .badge-blue { background: #172554; color: #93c5fd; border: 1px solid #1e40af; }
+    .badge-purple { background: #3b0764; color: #d8b4fe; border: 1px solid #6b21a8; }
+    main { max-width: 1320px; margin: 0 auto; padding: 20px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .grid { display: grid; gap: 14px; }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+    .kpi { font-size: 26px; font-weight: 700; }
+    .muted { color: var(--muted); font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; background: rgba(255,255,255,0.02); }
+    button, .btn { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 13px; font-weight: 500; }
+    button:hover, .btn:hover { border-color: var(--accent); text-decoration: none; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-green { background: #166534; border-color: #22c55e; color: #fff; }
+    .btn-red { background: #7f1d1d; border-color: #ef4444; color: #fff; }
+    .btn-amber { background: #78350f; border-color: #f59e0b; color: #fff; }
+    input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 13px; font-family: inherit; }
+    textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .bar-bg { background: var(--bg); border-radius: 999px; height: 8px; overflow: hidden; margin-top: 4px; }
+    .bar-fill { height: 100%; background: var(--accent); }
+    .bar-warn { background: var(--amber); }
+    .bar-danger { background: var(--red); }
+    .alert { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
+    .alert-danger { background: #450a0a; border: 1px solid #991b1b; color: #fecaca; }
+    .alert-warning { background: #451a03; border: 1px solid #92400e; color: #fde68a; }
+    .alert-info { background: #172554; border: 1px solid #1e40af; color: #bfdbfe; }
+    .alert-success { background: #052e16; border: 1px solid #166534; color: #bbf7d0; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+    pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px; white-space: pre-wrap; word-break: break-word; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">Radar</span>
+    <a href="/" class="{{ 'active' if active == 'dashboard' else '' }}">Dashboard</a>
+    <a href="/intake" class="{{ 'active' if active == 'intake' else '' }}">Manual Intake</a>
+    <a href="/dorks" class="{{ 'active' if active == 'dorks' else '' }}">Dork Sheet</a>
+    <a href="/pool" class="{{ 'active' if active == 'pool' else '' }}">
+      Second-Look Pool
+      {% if badges.pool_count %}
+        <span class="badge badge-amber">{{ badges.pool_count }}{% if badges.pool_oldest_min is not none %} · {{ badges.pool_oldest_min }}m{% endif %}</span>
+      {% endif %}
+    </a>
+    <a href="/review" class="{{ 'active' if active == 'review' else '' }}">
+      Review Queue
+      {% if badges.manual_count %}
+        <span class="badge badge-blue">{{ badges.manual_count }}</span>
+      {% endif %}
+    </a>
+    <a href="/export" class="{{ 'active' if active == 'export' else '' }}">Export &amp; Waves</a>
+    <a href="/settings" class="{{ 'active' if active == 'settings' else '' }}">Budget &amp; Settings</a>
+  </nav>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

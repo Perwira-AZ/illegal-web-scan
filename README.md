@@ -1,5 +1,61 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# illegal-web
+# Radar (`illegal-web`)
 
-Created in [T3 Code](https://t3.codes).
+Passive discovery, verification, and submission preparation tool for the **IMPHNEN Hackathon Berantas Web Ilegal di Indo** (5 Dec 2026). Full architecture and budget cap details live in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Key Guarantees
+- **Hard Rp 500,000 budget cap** enforced in code per provider (`gcp_vm`, `brave`, `gemini_first`, `gemini_second`, `reserve`) with 50%/80% warnings and automatic pause at 100%.
+- **Approval-gated second look**: `gemini-4-hydrogen` (`thinking_level="medium"`) never runs automatically — candidates wait in the **Second-Look Pool** (`/pool`) until explicitly approved.
+- **100% passive guardrails**: Stage 0 safety gate blocks webshells, admin panels, binary/dump downloads, and official roots; `urlscan.io` is strictly read-only search (never submits public scans); headless browser never clicks, submits forms, downloads files, or solves CAPTCHAs.
+- **Exact hackathon deduplication**: `event_key` strips scheme/query/fragment, strips one leading `www.`, lowercases host, and preserves path case; bulk export enforces max 20 URLs per batch.
+
+## Local Quick Start (Windows / macOS / Linux)
+
+```powershell
+# 1. Create virtualenv and install
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
+# Optional: install Chromium for browser verification
+.\.venv\Scripts\playwright.exe install chromium
+
+# 2. Configure API keys (optional for local UI / manual intake)
+Copy-Item .env.example .env
+
+# 3. Initialize DB and load seeds (dorks, keywords, reference lists, 14 manual check types, budget caps)
+.\.venv\Scripts\radar.exe init-db
+
+# 4. Run the web UI (bound to 127.0.0.1:8080)
+.\.venv\Scripts\radar.exe web
+
+# 5. In separate terminals, run workers or one-off collectors
+.\.venv\Scripts\radar.exe worker --role all
+.\.venv\Scripts\radar.exe collect urlscan
+.\.venv\Scripts\radar.exe collect crtsh
+```
+
+## Running Tests
+
+```powershell
+.\.venv\Scripts\pytest.exe -v
+cd ctstream; go test ./...
+```
+
+## Deploying on GCP (`e2-medium`, Jakarta)
+1. On your laptop, run `PROJECT_ID=<id> bash scripts/gcp-setup.sh` ([gcp-setup.sh](scripts/gcp-setup.sh)). It creates:
+   - a least-privilege service account and an IAP-only firewall rule;
+   - the VM, with an **automatic stop at 6 Dec 06:00 WIB**;
+   - the daily snapshot schedule, which you swap in after the event.
+2. On the VM, run `bash scripts/vm-bootstrap.sh` from the repo root ([vm-bootstrap.sh](scripts/vm-bootstrap.sh)). It:
+   - installs Docker and Compose v2 and adds persistent swap;
+   - creates the evidence folders with the right permissions;
+   - generates `POSTGRES_PASSWORD`, `RADAR_VERIFIER_DB_PASSWORD` and `RADAR_INTERNAL_TOKEN` in `.env`.
+3. Add your API keys to `.env`, then start with `sudo docker compose up -d --build`. The one-shot `migrate` service creates the tables and the restricted `radar_verifier` role before anything else starts. Check it with `sudo docker compose logs migrate`.
+4. Access the web UI over an IAP tunnel: `gcloud compute ssh radar-vm --zone=asia-southeast2-a --tunnel-through-iap -- -L 8080:localhost:8080`.
+5. Run nightly backups and download them over IAP (there's no GCS bucket): [scripts/backup.sh](scripts/backup.sh).
+
+**Container roles:**
+- `verifier` loads the hostile pages. It has no API keys and uses a database role that can't change budgets, settings or reviews.
+- `classifier` holds the LLM keys and runs the DeepSeek first pass and the approved Gemini second looks.
+- Liveness rechecks only update whether a site is up; they never change a verdict.

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Dork Sheet{% endblock %}
+{% block content %}
+<h2>Multi-Engine Dork Sheet</h2>
+<p class="muted">Run Google/Bing/Yandex/DDG/Brave dorks in a normal browser and paste discovered URLs into <a href="/intake">Manual Intake</a>. Brave API runs automatically within the Rp 500k budget cap.</p>
+
+<div class="card">
+  <form method="get" action="/dorks" class="row">
+    <label>Family:
+      <select name="family">
+        <option value="">All (A-F)</option>
+        {% for f in ['A','B','C','D','E','F'] %}
+        <option value="{{ f }}" {{ 'selected' if family == f else '' }}>Family {{ f }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Freshness:
+      <select name="freshness">
+        <option value="pd" {{ 'selected' if freshness == 'pd' else '' }}>Past Day (event day)</option>
+        <option value="pw" {{ 'selected' if freshness == 'pw' else '' }}>Past Week</option>
+        <option value="pm" {{ 'selected' if freshness == 'pm' else '' }}>Past Month</option>
+      </select>
+    </label>
+    <button type="submit" class="btn-primary">Filter</button>
+  </form>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th>Fam</th><th>Dork &amp; Canonical Query</th><th>Search Engines</th><th>Brave Stats</th><th>State</th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><span class="badge badge-blue">{{ r.dork.family }}</span></td>
+        <td>
+          <strong>{{ r.dork.name }}</strong> <span class="muted">({{ r.dork.category_hint }})</span>
+          <div class="mono muted" style="margin-top: 3px;">{{ r.dork.canonical }}</div>
+        </td>
+        <td style="white-space: nowrap;">
+          <a class="btn" href="{{ r.links.google }}" target="_blank" rel="noopener">Google</a>
+          <a class="btn" href="{{ r.links.bing }}" target="_blank" rel="noopener">Bing</a>
+          <a class="btn" href="{{ r.links.yandex }}" target="_blank" rel="noopener">Yandex</a>
+          <a class="btn" href="{{ r.links.ddg }}" target="_blank" rel="noopener">DDG</a>
+          <a class="btn" href="{{ r.links.brave }}" target="_blank" rel="noopener">Brave</a>
+        </td>
+        <td class="muted">Runs: {{ r.dork.queries_run }}<br>Found: {{ r.dork.results_found }} · Valid: {{ r.dork.valid_yield }}</td>
+        <td>
+          <form method="post" action="/dorks/{{ r.dork.id }}/toggle">
+            <button type="submit" class="{{ 'btn-green' if r.dork.enabled else '' }}">{{ 'Enabled' if r.dork.enabled else 'Disabled' }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

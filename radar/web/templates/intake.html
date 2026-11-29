@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Manual Intake{% endblock %}
+{% block content %}
+<h2>Manual URL Intake</h2>
+<p class="muted">Paste URLs from Google dork sprints, Meta Ad Library, TikTok/IG bios, or WhatsApp spam (one URL per line). URLs pass through exact event normalization, Stage 0 safety gate, and verification queueing.</p>
+
+<div class="card">
+  <form method="post" action="/intake">
+    <div class="row" style="margin-bottom: 10px;">
+      <label>Source:
+        <select name="collector">
+          <option value="dork_google">Google Dork Sprint</option>
+          <option value="dork_bing">Bing / Yandex / DDG Dork</option>
+          <option value="meta_ads">Meta Ad Library</option>
+          <option value="tiktok">TikTok Bio / Post</option>
+          <option value="instagram">Instagram Bio / Story</option>
+          <option value="whatsapp_spam">WhatsApp / SMS Spam</option>
+          <option value="telegram_manual">Telegram Channel</option>
+          <option value="manual_intake">Other Manual</option>
+        </select>
+      </label>
+      <label>Category Hint:
+        <select name="category_hint">
+          <option value="">(auto-detect)</option>
+          <option value="gambling">Judol (Gambling)</option>
+          <option value="illegal_lending">Pinjol Ilegal</option>
+          <option value="phishing">Phishing</option>
+          <option value="investment_fraud">Investment Fraud</option>
+          <option value="scam_other">Scam Other</option>
+          <option value="compromised_site">Compromised Site</option>
+        </select>
+      </label>
+      <label style="flex: 1;">Note: <input type="text" name="note" placeholder="Optional context / ad text" style="width: 75%;"></label>
+    </div>
+    <textarea name="urls" rows="8" placeholder="https://slotgacor88.xyz/&#10;https://heylink.me/slotmaxwin/&#10;https://ejournal.example.ac.id/public/journals/1/slot-gacor.html"></textarea>
+    <div style="margin-top: 10px;">
+      <button type="submit" class="btn-primary">Ingest &amp; Enqueue Verification</button>
+    </div>
+  </form>
+</div>
+
+{% if summary %}
+<div class="card">
+  <h3 style="margin-top: 0;">Intake Result</h3>
+  <div class="row" style="margin-bottom: 10px;">
+    <span class="badge badge-green">Created: {{ summary.created }}</span>
+    <span class="badge badge-blue">Existing (deduped): {{ summary.existing }}</span>
+    <span class="badge badge-purple">Social Pivots: {{ summary.social_pivot }}</span>
+    <span class="badge badge-red">Safety Blocked: {{ summary.sensitive_blocked }}</span>
+    <span class="badge">Invalid: {{ summary.skipped_invalid }}</span>
+    <span class="badge">Excluded: {{ summary.skipped_excluded }}</span>
+  </div>
+  <table>
+    <thead><tr><th>Raw URL</th><th>Status</th><th>Event Key</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for it in summary["items"] %}
+      <tr>
+        <td class="mono">{{ it.raw_url }}</td>
+        <td><span class="badge">{{ it.status }}</span></td>
+        <td class="mono">{% if it.target_id %}<a href="/targets/{{ it.target_id }}">{{ it.event_key }}</a>{% else %}{{ it.event_key or '' }}{% endif %}</td>
+        <td class="muted">{{ it.reason or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top: 0;">Recently Discovered Targets</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Submit URL</th><th>Type</th><th>Source</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for t in recent %}
+      <tr>
+        <td><a href="/targets/{{ t.id }}">#{{ t.id }}</a></td>
+        <td class="mono"><a href="/targets/{{ t.id }}">{{ t.submit_url }}</a></td>
+        <td>{{ t.target_type }}</td>
+        <td>{{ t.first_source }}</td>
+        <td><span class="badge">{{ t.verification_status }}</span></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No targets discovered yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

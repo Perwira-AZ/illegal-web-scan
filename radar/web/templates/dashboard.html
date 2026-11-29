@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h2>Operations Dashboard</h2>
+
+{% for b in budget.banners %}
+  <div class="alert alert-{{ b.level }}">{{ b.text }}</div>
+{% endfor %}
+
+<div class="grid grid-4">
+  <div class="card">
+    <div class="muted">Total Targets</div>
+    <div class="kpi">{{ total_targets }}</div>
+    <div class="muted">Auto-valid: {{ status_counts.get('auto_valid', 0) }} · Manual-valid: {{ status_counts.get('manual_valid', 0) }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Ready to Export</div>
+    <div class="kpi" style="color: var(--green);">{{ ready_export }}</div>
+    <div class="muted">Submitted: {{ submitted_count }}</div>
+  </div>
+  <div class="card">
+    <div class="muted">Second-Look Pool (Approval Gate)</div>
+    <div class="kpi" style="color: var(--amber);">{{ badges.pool_count }}</div>
+    <div class="muted">
+      {% if badges.pool_oldest_min is not none %}Oldest waiting: {{ badges.pool_oldest_min }} min{% else %}Pool clear{% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="muted">Manual Review Queue</div>
+    <div class="kpi" style="color: var(--accent);">{{ badges.manual_count }}</div>
+    <div class="muted">Jobs queued: {{ job_counts.get('queued', 0) }} · running: {{ job_counts.get('running', 0) }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row" style="justify-content: space-between;">
+    <h3 style="margin: 0;">Budget Cap: Rp {{ "{:,}".format(budget.total_spent_idr) }} / Rp {{ "{:,}".format(budget.total_cap_idr) }}</h3>
+    <span class="muted">US${{ "%.2f"|format(budget.total_spent_usd) }} / US${{ "%.2f"|format(budget.total_cap_usd) }} (Rp {{ "{:,}".format(budget.usd_idr_rate) }}/US$)</span>
+  </div>
+  <table style="margin-top: 10px;">
+    <thead>
+      <tr><th>Provider</th><th>Spent (USD / IDR)</th><th>Cap (USD / IDR)</th><th>Units</th><th>Usage</th><th>Status</th></tr>
+    </thead>
+    <tbody>
+      {% for item in budget["items"] %}
+      <tr>
+        <td><strong>{{ item.provider }}</strong><div class="muted">{{ item.label }}</div></td>
+        <td>${{ "%.4f"|format(item.spent_usd) }} / Rp {{ "{:,}".format(item.spent_idr) }}</td>
+        <td>${{ "%.2f"|format(item.cap_usd) }} / Rp {{ "{:,}".format(item.cap_idr) }}</td>
+        <td>{{ item.units_used }}{% if item.free_units %} ({{ item.free_units }} free){% endif %}</td>
+        <td style="width: 180px;">
+          {{ "%.1f"|format(item.pct) }}%
+          <div class="bar-bg">
+            <div class="bar-fill {{ 'bar-danger' if item.alert_level == 'paused' else ('bar-warn' if item.alert_level == 'warn80' else '') }}" style="width: {{ item.pct }}%"></div>
+          </div>
+        </td>
+        <td>
+          {% if item.paused %}<span class="badge badge-red">PAUSED</span>
+          {% elif item.alert_level == 'warn80' %}<span class="badge badge-amber">80%+</span>
+          {% else %}<span class="badge badge-green">ACTIVE</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h3 style="margin-top: 0;">Status Breakdown</h3>
+    <table>
+      <thead><tr><th>Status</th><th>Count</th></tr></thead>
+      <tbody>
+        {% for st, cnt in status_counts.items() %}
+        <tr><td><a href="/review?status={{ st }}">{{ st }}</a></td><td>{{ cnt }}</td></tr>
+        {% else %}
+        <tr><td colspan="2" class="muted">No targets yet. Use <a href="/intake">Manual Intake</a> or run a collector.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">Recent Collector Runs</h3>
+    <table>
+      <thead><tr><th>Collector</th><th>Status</th><th>Found</th><th>New</th><th>Units</th><th>Started</th></tr></thead>
+      <tbody>
+        {% for r in recent_runs %}
+        <tr>
+          <td>{{ r.collector }}</td>
+          <td><span class="badge">{{ r.status }}</span></td>
+          <td>{{ r.found }}</td>
+          <td>{{ r.new_targets }}</td>
+          <td>{{ r.api_units }}</td>
+          <td class="muted">{{ r.started_at.strftime('%m-%d %H:%M') if r.started_at else '' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted">No collector runs recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

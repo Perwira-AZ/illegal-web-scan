@@ -1,0 +1,150 @@
+# Reference lists per DESIGN.md §4.9 & Appendix A
+lists:
+  platform_suffixes:
+    - {value: "pages.dev", meta: {kind: "jamstack"}}
+    - {value: "workers.dev", meta: {kind: "jamstack"}}
+    - {value: "vercel.app", meta: {kind: "jamstack"}}
+    - {value: "netlify.app", meta: {kind: "jamstack"}}
+    - {value: "github.io", meta: {kind: "jamstack"}}
+    - {value: "gitlab.io", meta: {kind: "jamstack"}}
+    - {value: "web.app", meta: {kind: "jamstack"}}
+    - {value: "firebaseapp.com", meta: {kind: "jamstack"}}
+    - {value: "sites.google.com", meta: {kind: "site_builder"}}
+    - {value: "blogspot.com", meta: {kind: "blog"}}
+    - {value: "wordpress.com", meta: {kind: "blog"}}
+    - {value: "storage.googleapis.com", meta: {kind: "bucket"}}
+    - {value: "s3.amazonaws.com", meta: {kind: "bucket"}}
+    - {value: "r2.dev", meta: {kind: "bucket"}}
+    - {value: "heylink.me", meta: {kind: "hub"}}
+    - {value: "linktr.ee", meta: {kind: "hub"}}
+    - {value: "lynk.id", meta: {kind: "hub"}}
+    - {value: "s.id", meta: {kind: "hub"}}
+    - {value: "bio.link", meta: {kind: "hub"}}
+    - {value: "linkr.bio", meta: {kind: "hub"}}
+    - {value: "taplink.cc", meta: {kind: "hub"}}
+    - {value: "beacons.ai", meta: {kind: "hub"}}
+
+  never_submit:
+    # Major Indonesian news portals
+    - {value: "detik.com", meta: {reason: "news"}}
+    - {value: "kompas.com", meta: {reason: "news"}}
+    - {value: "cnnindonesia.com", meta: {reason: "news"}}
+    - {value: "liputan6.com", meta: {reason: "news"}}
+    - {value: "tribunnews.com", meta: {reason: "news"}}
+    - {value: "tempo.co", meta: {reason: "news"}}
+    - {value: "tirto.id", meta: {reason: "news"}}
+    - {value: "suara.com", meta: {reason: "news"}}
+    - {value: "cnbcindonesia.com", meta: {reason: "news"}}
+    - {value: "kontan.co.id", meta: {reason: "news"}}
+    - {value: "antaranews.com", meta: {reason: "news"}}
+    - {value: "merdeka.com", meta: {reason: "news"}}
+    - {value: "okezone.com", meta: {reason: "news"}}
+    - {value: "sindonews.com", meta: {reason: "news"}}
+    - {value: "bisnis.com", meta: {reason: "news"}}
+    - {value: "kumparan.com", meta: {reason: "news"}}
+    - {value: "idntimes.com", meta: {reason: "news"}}
+    - {value: "katadata.co.id", meta: {reason: "news"}}
+    # Official regulators & portals
+    - {value: "komdigi.go.id", meta: {reason: "official_gov"}}
+    - {value: "kominfo.go.id", meta: {reason: "official_gov"}}
+    - {value: "ojk.go.id", meta: {reason: "official_gov"}}
+    - {value: "bappebti.go.id", meta: {reason: "official_gov"}}
+    - {value: "polri.go.id", meta: {reason: "official_gov"}}
+    - {value: "bssn.go.id", meta: {reason: "official_gov"}}
+    - {value: "kemensos.go.id", meta: {reason: "official_gov"}}
+    - {value: "beacukai.go.id", meta: {reason: "official_gov"}}
+    - {value: "pajak.go.id", meta: {reason: "official_gov"}}
+    - {value: "bpjs-kesehatan.go.id", meta: {reason: "official_gov"}}
+    - {value: "bpjsketenagakerjaan.go.id", meta: {reason: "official_gov"}}
+    - {value: "prakerja.go.id", meta: {reason: "official_gov"}}
+    - {value: "aduankonten.id", meta: {reason: "official_gov"}}
+    - {value: "cekrekening.id", meta: {reason: "official_gov"}}
+    # Big platform roots (never submit bare root)
+    - {value: "google.com", meta: {reason: "platform_root"}}
+    - {value: "youtube.com", meta: {reason: "platform_root"}}
+    - {value: "facebook.com", meta: {reason: "platform_root"}}
+    - {value: "instagram.com", meta: {reason: "platform_root"}}
+    - {value: "tiktok.com", meta: {reason: "platform_root"}}
+    - {value: "x.com", meta: {reason: "platform_root"}}
+    - {value: "twitter.com", meta: {reason: "platform_root"}}
+    - {value: "github.com", meta: {reason: "platform_root"}}
+    - {value: "wikipedia.org", meta: {reason: "encyclopedia"}}
+    - {value: "linkedin.com", meta: {reason: "platform_root"}}
+    - {value: "play.google.com", meta: {reason: "app_store"}}
+    - {value: "apps.apple.com", meta: {reason: "app_store"}}
+
+  official_brand_domains:
+    # Banks
+    - {value: "bca.co.id", meta: {brand: "BCA", aliases: ["bca", "mybca", "klikbca"]}}
+    - {value: "bri.co.id", meta: {brand: "BRI", aliases: ["bri", "brimo", "bank bri"]}}
+    - {value: "bni.co.id", meta: {brand: "BNI", aliases: ["bni", "wondr", "bni mobile"]}}
+    - {value: "bankmandiri.co.id", meta: {brand: "Mandiri", aliases: ["mandiri", "livin", "livin mandiri"]}}
+    - {value: "bankbsi.co.id", meta: {brand: "BSI", aliases: ["bsi", "bsi mobile", "byond"]}}
+    - {value: "seabank.co.id", meta: {brand: "SeaBank", aliases: ["seabank"]}}
+    - {value: "btn.co.id", meta: {brand: "BTN", aliases: ["btn", "btn mobile"]}}
+    - {value: "cimbniaga.co.id", meta: {brand: "CIMB Niaga", aliases: ["cimb", "octo mobile"]}}
+    - {value: "danamon.co.id", meta: {brand: "Danamon", aliases: ["danamon"]}}
+    - {value: "jago.com", meta: {brand: "Bank Jago", aliases: ["bank jago"]}}
+    # E-wallets
+    - {value: "dana.id", meta: {brand: "DANA", aliases: ["dana", "dana kaget"]}}
+    - {value: "ovo.id", meta: {brand: "OVO", aliases: ["ovo"]}}
+    - {value: "gopay.co.id", meta: {brand: "GoPay", aliases: ["gopay", "gojek"]}}
+    - {value: "gojek.com", meta: {brand: "Gojek", aliases: ["gojek", "gopay"]}}
+    - {value: "linkaja.id", meta: {brand: "LinkAja", aliases: ["linkaja"]}}
+    - {value: "shopeepay.co.id", meta: {brand: "ShopeePay", aliases: ["shopeepay"]}}
+    # Marketplaces & Couriers
+    - {value: "tokopedia.com", meta: {brand: "Tokopedia", aliases: ["tokopedia"]}}
+    - {value: "shopee.co.id", meta: {brand: "Shopee", aliases: ["shopee"]}}
+    - {value: "bukalapak.com", meta: {brand: "Bukalapak", aliases: ["bukalapak"]}}
+    - {value: "blibli.com", meta: {brand: "Blibli", aliases: ["blibli"]}}
+    - {value: "lazada.co.id", meta: {brand: "Lazada", aliases: ["lazada"]}}
+    - {value: "jne.co.id", meta: {brand: "JNE", aliases: ["jne"]}}
+    - {value: "jet.co.id", meta: {brand: "J&T", aliases: ["jnt", "j&t"]}}
+    - {value: "posindonesia.co.id", meta: {brand: "Pos Indonesia", aliases: ["pos indonesia"]}}
+    # Government services often impersonated
+    - {value: "cekbansos.kemensos.go.id", meta: {brand: "Cek Bansos", aliases: ["cek bansos", "bansos", "pkh"]}}
+    - {value: "etle-pmj.info", meta: {brand: "ETLE", aliases: ["etle", "e-tilang", "tilang etle"]}}
+    - {value: "pegadaian.co.id", meta: {brand: "Pegadaian", aliases: ["pegadaian", "lelang pegadaian"]}}
+
+  ojk_lenders:
+    # Representative starter set of OJK-licensed LPBBTI fintech lenders (refresh full ~95 list via CLI/portal)
+    - {value: "danamas.co.id", meta: {brand: "Danamas", company: "PT Pasar Dana Pinjaman"}}
+    - {value: "amartha.com", meta: {brand: "Amartha", company: "PT Amartha Mikro Fintek"}}
+    - {value: "dompetkilat.co.id", meta: {brand: "Dompet Kilat", company: "PT Indo Fin Tek"}}
+    - {value: "boost.co.id", meta: {brand: "Boost", company: "PT Creative Mobile Adventure"}}
+    - {value: "tokomodal.co.id", meta: {brand: "Tokomodal", company: "PT Toko Modal Mitra Usaha"}}
+    - {value: "modalku.co.id", meta: {brand: "Modalku", company: "PT Mitrausaha Indonesia Grup"}}
+    - {value: "ktakilat.com", meta: {brand: "KTA Kilat", company: "PT Pendanaan Teknologi Nusa"}}
+    - {value: "kreditpintar.com", meta: {brand: "Kredit Pintar", company: "PT Kredit Pintar Indonesia"}}
+    - {value: "maucash.id", meta: {brand: "Maucash", company: "PT Astra Welab Digital Arta"}}
+    - {value: "finmas.co.id", meta: {brand: "Finmas", company: "PT Oriente Mas Sejahtera"}}
+    - {value: "klikacc.co.id", meta: {brand: "KlikACC", company: "PT Aman Cermat Cepat"}}
+    - {value: "akseleran.co.id", meta: {brand: "Akseleran", company: "PT Akseleran Keuangan Inklusif Indonesia"}}
+    - {value: "ammana.id", meta: {brand: "Ammana", company: "PT Ammana Fintek Syariah"}}
+    - {value: "pinjamanmodal.id", meta: {brand: "PinjamanGo", company: "PT Dana Pinjaman Inklusif"}}
+    - {value: "koinworks.com", meta: {brand: "KoinP2P", company: "PT Lunaria Annua Teknologi"}}
+    - {value: "pohon-dana.id", meta: {brand: "Pohon Dana", company: "PT Pohon Dana Indonesia"}}
+    - {value: "mekar.id", meta: {brand: "Mekar", company: "PT Mekar Investama Sampoerna"}}
+    - {value: "adakami.id", meta: {brand: "AdaKami", company: "PT Pembiayaan Digital Indonesia"}}
+    - {value: "esta.co.id", meta: {brand: "Esta Kapital", company: "PT Esta Kapital Fintek"}}
+    - {value: "kreditpro.id", meta: {brand: "KreditPro", company: "PT Tri Digi Fin"}}
+    - {value: "rupiahcepat.co.id", meta: {brand: "RupiahCepat", company: "PT Kredit Utama Fintech Indonesia"}}
+    - {value: "indodana.id", meta: {brand: "Indodana", company: "PT Artha Dana Teknologi"}}
+    - {value: "julo.co.id", meta: {brand: "JULO", company: "PT Julo Teknologi Finansial"}}
+    - {value: "pinjamwinwin.com", meta: {brand: "PinjamWinwin", company: "PT Progo Puncak Group"}}
+    - {value: "easycash.id", meta: {brand: "Easycash", company: "PT Indonesia Fintopia Technology"}}
+    - {value: "kredito.id", meta: {brand: "Kredito", company: "PT Fintek Digital Indonesia"}}
+    - {value: "bantusaku.id", meta: {brand: "BantuSaku", company: "PT Smartec Teknologi Indonesia"}}
+    - {value: "kredivo.id", meta: {brand: "Kredivo", company: "PT FinAccel Digital Indonesia"}}
+    - {value: "akulaku.com", meta: {brand: "Akulaku", company: "PT Akulaku Finance Indonesia"}}
+    - {value: "uatas.id", meta: {brand: "Uatas", company: "PT Plus Ultra Abadi"}}
+    - {value: "adapundi.com", meta: {brand: "AdaPundi", company: "PT Info Tekno Siaga"}}
+    - {value: "cairin.id", meta: {brand: "Cairin", company: "PT Idana Solusi Sejahtera"}}
+    - {value: "singa.id", meta: {brand: "Singa", company: "PT Abadi Sejahtera Finansindo"}}
+    - {value: "danafix.id", meta: {brand: "Danafix", company: "PT Danafix Online Indonesia"}}
+    - {value: "360kredi.id", meta: {brand: "360Kredi", company: "PT Inovasi Terdepan Nusantara"}}
+
+  satgas_pasti_entities:
+    # Starter entries; import additional Satgas PASTI press release lists via CLI
+    - {value: "ksp dana kilat ilegal", meta: {source: "satgas_pasti"}}
+    - {value: "pinjam cepat tanpa ktp", meta: {source: "satgas_pasti"}}

@@ -1,0 +1,34 @@
+# Budget allocation under hard cap of Rp 500,000 (DESIGN.md §13)
+settings:
+  total_cap_idr: "500000"
+  usd_idr_rate: "18000"
+  deepseek_enabled: "false"
+  brave_event_day_reserve: "400"
+  noise_exclusion: "-site:detik.com -site:kompas.com -site:cnnindonesia.com -site:liputan6.com -site:tribunnews.com -site:tempo.co -site:tirto.id -site:suara.com -site:cnbcindonesia.com -site:kontan.co.id -site:komdigi.go.id -site:ojk.go.id -berita -polisi -ditangkap -diblokir"
+
+providers:
+  - provider: gcp_vm
+    label: "GCP VM e2-medium (Jakarta, disk, IP)"
+    cap_usd: 9.00
+    cap_idr: 162000
+    free_units: 0
+  - provider: brave
+    label: "Brave Search API (1,000 free + 800 paid in Dec)"
+    cap_usd: 4.00
+    cap_idr: 72000
+    free_units: 1000
+  - provider: gemini_first
+    label: "Gemini First Pass (gemini-3.8-flash, thinking low)"
+    cap_usd: 8.00
+    cap_idr: 144000
+    free_units: 0
+  - provider: gemini_second
+    label: "Gemini Second Look (gemini-4-hydrogen, medium, approval-gated)"
+    cap_usd: 3.00
+    cap_idr: 54000
+    free_units: 0
+  - provider: reserve
+    label: "Reserve (PPN / FX / overrun — never spent by app)"
+    cap_usd: 3.78
+    cap_idr: 68000
+    free_units: 0

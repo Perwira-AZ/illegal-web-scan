@@ -1,0 +1,26 @@
+# Isolated Playwright Chromium verifier container (DESIGN.md §11)
+# Runs non-root; compatible with read_only rootfs + /tmp tmpfs in docker-compose.yml.
+#
+# The Python `playwright` package MUST match the browsers baked into this base image, or Chromium
+# fails to launch ("Executable doesn't exist"). Bump both together.
+ARG PLAYWRIGHT_VERSION=1.49.0
+FROM mcr.microsoft.com/playwright/python:v${PLAYWRIGHT_VERSION}-noble
+ARG PLAYWRIGHT_VERSION
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PIP_BREAK_SYSTEM_PACKAGES=1
+
+WORKDIR /app
+
+COPY pyproject.toml README.md ./
+COPY radar ./radar
+COPY seeds ./seeds
+
+RUN pip install --no-cache-dir . "playwright==${PLAYWRIGHT_VERSION}" && \
+    python -c "import playwright, importlib.metadata as m; v = m.version('playwright'); assert v == '${PLAYWRIGHT_VERSION}', v" && \
+    mkdir -p /app/data/evidence && chown -R pwuser:pwuser /app/data
+
+USER pwuser
+CMD ["radar", "worker", "--role", "verifier"]

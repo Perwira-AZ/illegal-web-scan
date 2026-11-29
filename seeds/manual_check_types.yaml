@@ -1,0 +1,186 @@
+# 14 manual check types per DESIGN.md §7.2
+checks:
+  - code: CLOAKING
+    title: "Cloaking / Referrer-Dependent Content"
+    applies_to: "Profiles differ, or search snippet does not match direct page"
+    instructions_template: |
+      Search snippet/context: {snippet_summary}
+      Profile diff: {profile_diff}
+      1. On your phone over an Indonesian connection, search `site:{host} slot gacor` (or the relevant keyword) on Google and open the result.
+      2. Open `{submit_url}` directly in a fresh tab.
+      3. Screenshot both views.
+      Valid if gambling/illegal content appears for a normal visitor. If it only appears from Google, mark `judge_visible = false` and submit as a single entry with an Indonesian note.
+    decision_rule: "Valid if a normal visitor sees illegal content. Record whether it shows on a direct visit."
+    est_minutes: 2
+    portal_links: []
+
+  - code: BOT_CHALLENGE
+    title: "Bot Challenge / Datacenter Block"
+    applies_to: "Cloudflare/captcha, 403 for datacenter IP, or blank render"
+    instructions_template: |
+      Verifier encountered a bot challenge or datacenter IP block on `{submit_url}` (HTTP {http_status}).
+      1. Open `{submit_url}` on a phone over Indonesian mobile data (disposable browser profile).
+      2. Pass the challenge manually — never login, register, deposit, or download files.
+      3. Screenshot the loaded page and decide based on what a normal visitor sees.
+    decision_rule: "Judge on what a normal visitor sees after passing the challenge."
+    est_minutes: 1
+    portal_links: []
+
+  - code: GEO_OR_ISP_BLOCK
+    title: "Geo-Block or Komdigi TrustPositif ISP Block"
+    applies_to: "Listed in TrustPositif, or resolves but refuses to load from GCP"
+    instructions_template: |
+      `{submit_url}` (TrustPositif status: {trustpositif_status}) resolved to `{ips}` but failed or appears blocked.
+      1. Open `{submit_url}` over a normal Indonesian ISP/mobile connection.
+      2. Check TrustPositif to see if the domain is already blocked.
+      3. Note whether an ISP block page (Internet Positif / Mercusuar) appears.
+    decision_rule: "Apply organizers' ruling on already-blocked domains; until confirmed, hold."
+    est_minutes: 1
+    portal_links:
+      - label: "TrustPositif Komdigi"
+        url: "https://trustpositif.komdigi.go.id/"
+
+  - code: LICENSE_OJK_LENDING
+    title: "OJK Online Lending (Pinjol) License Check"
+    applies_to: "Lending / pinjol site"
+    instructions_template: |
+      Lending indicators fired on `{submit_url}`: {signals_summary}
+      Detected title/brand: `{title}`
+      1. Check the brand and PT name on OJK's official licensed LPBBTI list (~94-95 companies) and cekfintech.id.
+      2. Verify it is not a legitimate cooperative (Kemenkop) or licensed multifinance company.
+      3. Check Satgas PASTI illegal entity announcements.
+    decision_rule: "Valid if it lends to the public without an OJK license, or claims a false OJK registration. Reject if licensed."
+    est_minutes: 3
+    portal_links:
+      - label: "OJK Portal"
+        url: "https://www.ojk.go.id/"
+      - label: "CekFintech.id"
+        url: "https://cekfintech.id/"
+
+  - code: LICENSE_INVESTMENT
+    title: "OJK / Bappebti Investment & Trading License Check"
+    applies_to: "Investment, trading, crypto, forex, robot trading, or gadai"
+    instructions_template: |
+      Investment/trading indicators fired on `{submit_url}`: {signals_summary}
+      1. Check OJK (including licensed crypto/digital financial asset entities since 2025) and Bappebti (futures/forex brokers).
+      2. Apply OJK's 2L test (Legal & Logis): check for promised fixed/guaranteed daily profits or zero-risk claims.
+    decision_rule: "Valid if unlicensed or if it promises fixed/guaranteed profit."
+    est_minutes: 3
+    portal_links:
+      - label: "OJK Portal"
+        url: "https://www.ojk.go.id/"
+      - label: "Bappebti"
+        url: "https://bappebti.go.id/"
+
+  - code: BRAND_IMPERSONATION
+    title: "Brand Impersonation & Phishing Verification"
+    applies_to: "Indonesian brand named on a non-official domain"
+    instructions_template: |
+      `{submit_url}` (registered domain `{registered_domain}`) appears to reference brand `{impersonated_brand}` on a non-official domain.
+      Detected forms/indicators: {signals_summary}
+      1. Confirm the brand's official domains from its official site or verified social accounts.
+      2. Rule out an official marketing microsite or partner campaign.
+      3. Check what the page asks for: login, PIN, OTP, NIK, card number, payment, or APK install.
+    decision_rule: "Valid if it impersonates the brand and asks for credentials, money, or an APK install."
+    est_minutes: 2
+    portal_links:
+      - label: "Aduan Konten"
+        url: "https://aduankonten.id/"
+
+  - code: SCAM_PATTERN
+    title: "Digital Fraud / Scam Pattern Check"
+    applies_to: "Fake shop, giveaway, part-time task job, deposit-to-earn scheme"
+    instructions_template: |
+      Scam indicators fired on `{submit_url}`: {signals_summary}
+      Domain age / cert: {domain_age_info}
+      1. Check for unrealistic prices/returns, personal bank accounts, WhatsApp-only contact, or VIP deposit tiers.
+      2. Look up any listed bank account numbers or phone numbers on cekrekening.id.
+    decision_rule: "Valid with at least 2 strong fraud indicators."
+    est_minutes: 3
+    portal_links:
+      - label: "CekRekening.id"
+        url: "https://cekrekening.id/"
+      - label: "Aduan Konten"
+        url: "https://aduankonten.id/"
+
+  - code: AMBIGUOUS_CONTENT
+    title: "Ambiguous Gambling / Promotional Content"
+    applies_to: "RTP or togel prediction blogs, reviews, forums, news-like pages"
+    instructions_template: |
+      `{submit_url}` has ambiguous gambling content. Signals: {signals_summary}
+      1. Inspect outbound links, affiliate banners, and Daftar/Login buttons.
+      2. Determine whether the page actively promotes/facilitates gambling or is purely informational/news/academic.
+    decision_rule: "Valid if it promotes or facilitates gambling. Reject if informational, news, or academic."
+    est_minutes: 2
+    portal_links: []
+
+  - code: REDIRECTOR_OR_HUB
+    title: "Redirector / Doorway / Bio-Link Hub Check"
+    applies_to: "Redirector, AMP doorway, or bio-link hub with little illegal text of its own"
+    instructions_template: |
+      `{submit_url}` acts as a redirector or bio-link hub.
+      Redirect chain / outbound domains: {outbound_summary}
+      1. Confirm the destination site is illegal.
+      2. Confirm the hub/doorway itself promotes the illegal site.
+      3. Ensure each illegal destination is also queued as its own target.
+    decision_rule: "Usually valid if it promotes illegal destinations. Submit destinations separately too."
+    est_minutes: 1
+    portal_links: []
+
+  - code: QUERY_DEPENDENT
+    title: "Query-Dependent URL Check"
+    applies_to: "Illegal content only appears with ?query or #fragment"
+    instructions_template: |
+      Event normalization strips `?query` and `#fragment` from `{submit_url}`.
+      1. Test whether the path-only URL `{submit_url}` shows the same illegal content.
+      2. If not, check whether the bare host itself is dedicated illegal content.
+    decision_rule: "If no path-only URL works, submit the host only if the whole host is illegal; otherwise reject."
+    est_minutes: 2
+    portal_links: []
+
+  - code: SENSITIVE_DO_NOT_OPEN
+    title: "Sensitive URL — DO NOT OPEN"
+    applies_to: "Webshell, admin panel, file manager, data dump, or exposed personal data"
+    instructions_template: |
+      SAFETY GATE TRIPPED for `{submit_url}` (reason: {safety_reason}).
+      DO NOT OPEN, DOWNLOAD, OR PROBE THIS URL.
+      1. Record only the URL.
+      2. Report privately to the hackathon organizers and the site owner / ID-SIRTII / CSIRT.
+      3. Keep excluded (`do_not_submit = true`) unless organizers explicitly instruct otherwise.
+    decision_rule: "Exclude from public submissions; report privately through safe-reporting channel."
+    est_minutes: 2
+    portal_links: []
+
+  - code: OUT_OF_SCOPE
+    title: "Out-of-Scope Category (Hold)"
+    applies_to: "Adult content, piracy, unlicensed drugs, or other unconfirmed categories"
+    instructions_template: |
+      `{submit_url}` was classified as out of confirmed scope (`{llm_category}`).
+      Hold until hackathon organizers confirm whether this category counts.
+    decision_rule: "Hold pending organizer confirmation."
+    est_minutes: 0
+    portal_links: []
+
+  - code: CONFLICT
+    title: "Rules vs Classifier Disagreement"
+    applies_to: "Rules and LLM classifier disagree, or first-pass and second-look disagree"
+    instructions_template: |
+      Disagreement detected on `{submit_url}`:
+      - Rule band/score: {rule_band} ({rule_score}) — {signals_summary}
+      - Classifier verdict: {llm_summary}
+      Review the screenshots side by side and choose the final verdict.
+    decision_rule: "Human reviewer decides after inspecting screenshots and signals."
+    est_minutes: 1
+    portal_links: []
+
+  - code: LOW_CONFIDENCE
+    title: "Low Confidence / Classifier Error or Block"
+    applies_to: "Classifier refused/errored/low-confidence, or prompt injection detected"
+    instructions_template: |
+      `{submit_url}` requires human inspection because the classifier had low confidence, errored, or flagged untrusted text.
+      - Rule score: {rule_score} ({rule_band}) — {signals_summary}
+      - Classifier note: {llm_summary}
+      Inspect screenshots and decide manually.
+    decision_rule: "Human reviewer decides after inspecting screenshots and page evidence."
+    est_minutes: 1
+    portal_links: []

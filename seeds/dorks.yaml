@@ -1,0 +1,170 @@
+# Canonical Google dorks from research playbook (DESIGN.md §4.2 & Appendix A)
+# Families A-F:
+#   A: Free cloud & Jamstack hosts (low duplicate risk subdomain multiplier)
+#   B: Compromised Indonesian institutional domains
+#   C: Time-boxed cheap TLDs & AMP doorways
+#   D: Bio-link hubs
+#   E: Pinjol ilegal
+#   F: Penipuan digital / phishing / scams
+dorks:
+  # Family A: Free cloud & Jamstack hosts
+  - family: A
+    name: "Cloudflare Pages judol"
+    canonical: 'site:pages.dev ("slot gacor" OR "situs toto" OR "link alternatif" OR "maxwin")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Cloudflare Workers judol"
+    canonical: 'site:workers.dev ("slot gacor" OR "togel 4d" OR "rtp live")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Vercel judol"
+    canonical: 'site:vercel.app ("slot gacor" OR "bandar togel" OR "link alternatif")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Netlify judol"
+    canonical: 'site:netlify.app ("slot gacor" OR "maxwin" OR "toto macau")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "GitHub Pages judol"
+    canonical: 'site:github.io ("slot gacor" OR "togel online" OR "link alternatif")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Firebase web.app judol & phishing"
+    canonical: 'site:web.app ("slot gacor" OR "dana kaget" OR "brimo" OR "bansos")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Firebase firebaseapp.com judol & phishing"
+    canonical: 'site:firebaseapp.com ("slot gacor" OR "dana kaget" OR "brimo" OR "bansos")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Google Sites judol & pinjol"
+    canonical: 'site:sites.google.com/view ("slot gacor" OR "link alternatif" OR "togel" OR "pinjaman cepat")'
+    category_hint: gambling
+    freshness: pm
+  - family: A
+    name: "Cloud storage buckets judol"
+    canonical: '(site:storage.googleapis.com OR site:s3.amazonaws.com OR site:r2.dev) ("slot gacor" OR "maxwin" OR "link alternatif")'
+    category_hint: gambling
+    freshness: pm
+
+  # Family B: Compromised Indonesian institutional domains
+  - family: B
+    name: "Compromised .ac.id OJS journals"
+    canonical: 'site:.ac.id (inurl:ojs OR inurl:ejournal OR inurl:journal OR inurl:"public/journals") ("slot gacor" OR "toto 4d" OR "rtp live" OR "maxwin")'
+    category_hint: compromised_site
+    freshness: pm
+  - family: B
+    name: "Compromised .ac.id general"
+    canonical: 'site:.ac.id ("slot gacor" OR "situs toto" OR "bandar togel") -skripsi -jurnal -berita -filetype:pdf'
+    category_hint: compromised_site
+    freshness: pm
+  - family: B
+    name: "Compromised .go.id"
+    canonical: 'site:.go.id ("slot gacor" OR "maxwin" OR "situs toto" OR "link alternatif") -kominfo -komdigi -polri -berita -siaran'
+    category_hint: compromised_site
+    freshness: pm
+  - family: B
+    name: "Compromised .sch.id"
+    canonical: 'site:.sch.id ("slot gacor" OR "maxwin" OR "bandar togel" OR "rtp slot")'
+    category_hint: compromised_site
+    freshness: pm
+  - family: B
+    name: "Compromised .desa.id"
+    canonical: 'site:.desa.id ("slot gacor" OR "maxwin" OR "toto 4d" OR "judi online")'
+    category_hint: compromised_site
+    freshness: pm
+  - family: B
+    name: "Compromised .or.id"
+    canonical: 'site:.or.id ("slot gacor" OR "togel online" OR "link alternatif")'
+    category_hint: compromised_site
+    freshness: pm
+
+  # Family C: Cheap TLDs & AMP doorways
+  - family: C
+    name: "Cheap TLDs (.my.id/.biz.id/.xyz/.vip) slot & toto"
+    canonical: '(site:.my.id OR site:.biz.id OR site:.xyz OR site:.vip) intitle:("slot gacor" OR "situs toto" OR "bandar togel" OR "maxwin") after:2026-11-01'
+    category_hint: gambling
+    freshness: pm
+  - family: C
+    name: "Cheap TLDs (.sbs/.cfd/.lol/.top) slot & toto"
+    canonical: '(site:.sbs OR site:.cfd OR site:.lol OR site:.top) intitle:("slot gacor" OR "situs toto" OR "bandar togel" OR "maxwin") after:2026-11-01'
+    category_hint: gambling
+    freshness: pm
+  - family: C
+    name: "Link Alternatif daftar/login/amp doorways"
+    canonical: 'intitle:"Link Alternatif" ("slot" OR "togel" OR "sbobet" OR "poker") (inurl:daftar OR inurl:login OR inurl:amp) after:2026-11-01'
+    category_hint: gambling
+    freshness: pm
+  - family: C
+    name: "AMP judol doorways"
+    canonical: 'inurl:amp ("slot gacor" OR "rtp live" OR "toto macau") -site:detik.com -site:kompas.com after:2026-11-01'
+    category_hint: gambling
+    freshness: pm
+
+  # Family D: Bio-link hubs
+  - family: D
+    name: "Heylink judol hubs"
+    canonical: 'site:heylink.me ("slot gacor" OR "link alternatif" OR "togel" OR "maxwin")'
+    category_hint: gambling
+    freshness: pm
+  - family: D
+    name: "Linktree judol hubs"
+    canonical: 'site:linktr.ee ("slot gacor" OR "link alternatif" OR "toto 4d")'
+    category_hint: gambling
+    freshness: pm
+  - family: D
+    name: "Lynk.id / s.id / bio.link judol hubs"
+    canonical: '(site:lynk.id OR site:s.id OR site:bio.link) ("slot gacor" OR "link alternatif" OR "rtp live")'
+    category_hint: gambling
+    freshness: pm
+
+  # Family E: Pinjol ilegal
+  - family: E
+    name: "Pinjol tanpa BI checking / SLIK / KTP"
+    canonical: '("pinjaman online" OR "pinjol") ("tanpa bi checking" OR "tanpa slik" OR "tanpa ktp" OR "data busuk") ("download apk" OR "unduh apk" OR "cair cepat") -berita -kompas -detik -ojk'
+    category_hint: illegal_lending
+    freshness: pm
+  - family: E
+    name: "Pinjol APK on cheap TLDs"
+    canonical: 'intitle:("pinjaman online" OR "dana cepat" OR "ksp") ("download apk" OR "langsung cair") (site:.xyz OR site:.top OR site:.online OR site:.site OR site:.my.id)'
+    category_hint: illegal_lending
+    freshness: pm
+  - family: E
+    name: "Pinpri / pinjaman pribadi WA"
+    canonical: '("pinpri" OR "pinjaman pribadi") ("langsung cair" OR "wa.me") -berita -ojk -artikel'
+    category_hint: illegal_lending
+    freshness: pm
+
+  # Family F: Penipuan digital / phishing / scams
+  - family: F
+    name: "BRImo phishing"
+    canonical: '(inurl:brimo OR intitle:"BRImo") ("festival" OR "undian" OR "tarif" OR "klaim") -site:bri.co.id -berita -detik -kompas'
+    category_hint: phishing
+    freshness: pw
+  - family: F
+    name: "DANA Kaget phishing"
+    canonical: '(inurl:dana-kaget OR intitle:"DANA Kaget") ("klaim" OR "saldo gratis") -site:dana.id -berita -detik -kompas'
+    category_hint: phishing
+    freshness: pw
+  - family: F
+    name: "Bansos / PKH phishing"
+    canonical: '(inurl:bansos OR intitle:"Cek Bansos" OR intitle:"Daftar PKH") -site:.go.id -berita -detik -kompas'
+    category_hint: phishing
+    freshness: pw
+  - family: F
+    name: "Lelang Bea Cukai scam"
+    canonical: 'intitle:("Lelang Bea Cukai" OR "Barang Sitaan Bea Cukai") -site:.go.id -berita -kompas'
+    category_hint: scam_other
+    freshness: pm
+  - family: F
+    name: "Part-time task / deposit scam"
+    canonical: '("tugas like" OR "kerja paruh waktu" OR "komisi harian") ("deposit" OR "daftar sekarang" OR "vip") (site:.xyz OR site:.top OR site:.vip OR site:.shop OR site:.cc)'
+    category_hint: scam_other
+    freshness: pm

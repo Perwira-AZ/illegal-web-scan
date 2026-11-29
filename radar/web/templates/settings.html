@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Budget & Settings{% endblock %}
+{% block content %}
+<h2>Budget Caps &amp; Settings</h2>
+{% if msg %}<div class="alert alert-success">{{ msg }}</div>{% endif %}
+
+<div class="card">
+  <h3 style="margin-top: 0;">Exchange Rate (USD → IDR)</h3>
+  <form method="post" action="/settings/rate" class="row">
+    <label>Rp per US$: <input type="number" name="usd_idr_rate" value="{{ budget.usd_idr_rate }}"></label>
+    <button type="submit" class="btn-primary">Update Rate</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">Per-Provider Caps (Hard Cap: Rp {{ "{:,}".format(budget.total_cap_idr) }})</h3>
+  <table>
+    <thead><tr><th>Provider</th><th>Spent</th><th>Current Cap</th><th>Edit Cap (USD)</th></tr></thead>
+    <tbody>
+      {% for item in budget["items"] %}
+      <tr>
+        <td><strong>{{ item.provider }}</strong><div class="muted">{{ item.label }}</div></td>
+        <td>${{ "%.4f"|format(item.spent_usd) }} (Rp {{ "{:,}".format(item.spent_idr) }})</td>
+        <td>${{ "%.2f"|format(item.cap_usd) }} (Rp {{ "{:,}".format(item.cap_idr) }})</td>
+        <td>
+          <form method="post" action="/settings/budget" class="row">
+            <input type="hidden" name="provider" value="{{ item.provider }}">
+            <input type="text" name="cap_usd" value="{{ "%.2f"|format(item.cap_usd) }}" style="width: 90px;">
+            <label class="muted"><input type="checkbox" name="unpause" value="true"> Unpause</label>
+            <button type="submit">Save</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">Run Collectors On Demand</h3>
+  <div class="row">
+    <button onclick="runCol('brave')" class="btn-primary">Run Brave (5 queries)</button>
+    <button onclick="runCol('urlscan')">Run urlscan.io</button>
+    <button onclick="runCol('crtsh')">Run crt.sh</button>
+    <button onclick="runCol('feeds')">Run Threat Feeds</button>
+  </div>
+  <pre id="colOut" style="margin-top: 10px; display: none;"></pre>
+</div>
+
+<script>
+  async function runCol(name) {
+    const out = document.getElementById('colOut');
+    out.style.display = 'block';
+    out.textContent = `Running ${name}...`;
+    const r = await fetch(`/collectors/run/${name}`, { method: 'POST' });
+    out.textContent = JSON.stringify(await r.json(), null, 2);
+  }
+</script>
+{% endblock %}

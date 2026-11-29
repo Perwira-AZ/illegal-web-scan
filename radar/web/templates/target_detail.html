@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Target #{{ target.id }}{% endblock %}
+{% block content %}
+<div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+  <div>
+    <h2 style="margin: 0;" class="mono">{{ target.submit_url }}</h2>
+    <div class="muted">
+      ID #{{ target.id }} · event_key: <code>{{ target.event_key }}</code> · type: {{ target.target_type }} · source: {{ target.first_source }} · wave: {{ target.wave or '-' }} · dup_risk: {{ target.dup_risk }}
+    </div>
+  </div>
+  <div class="row">
+    <span class="badge badge-blue">{{ target.verification_status }}</span>
+    {% if target.do_not_fetch %}<span class="badge badge-red">DO NOT FETCH</span>{% endif %}
+    {% if target.cloaking_detected %}<span class="badge badge-amber">CLOAKING</span>{% endif %}
+    {% if next_target_id %}<a class="btn" href="/targets/{{ next_target_id }}">Next Manual →</a>{% endif %}
+  </div>
+</div>
+
+{% if target.manual_instructions %}
+<div class="card" style="border-color: var(--amber);">
+  <h3 style="margin-top: 0; color: #fbbf24;">Manual Verification Instructions</h3>
+  <div style="margin-bottom: 8px;">
+    {% for code in target.manual_checks or [] %}
+      <span class="badge badge-amber">{{ code }}</span>
+    {% endfor %}
+    {% for pl in portal_links %}
+      <a class="btn" href="{{ pl.url }}" target="_blank" rel="noopener" style="margin-left: 6px;">Open {{ pl.label }} ↗</a>
+    {% endfor %}
+  </div>
+  <pre>{{ target.manual_instructions }}</pre>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top: 0;">Reviewer Decision <span class="muted">(Shortcuts: V = Valid, R = Reject, H = Hold)</span></h3>
+  <form method="post" action="/targets/{{ target.id }}/decide" id="decisionForm">
+    <input type="hidden" name="next_id" value="{{ next_target_id or '' }}">
+    <div class="grid grid-2" style="margin-bottom: 10px;">
+      <div>
+        <label class="muted">Category</label><br>
+        <select name="category" style="width: 100%;">
+          <option value="">(keep: {{ target.category or 'none' }})</option>
+          {% for c in ['gambling','illegal_lending','phishing','investment_fraud','scam_other','compromised_site','benign_other','adult','piracy'] %}
+          <option value="{{ c }}" {{ 'selected' if target.category == c else '' }}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="muted">Judge visible on direct visit?</label><br>
+        <select name="judge_visible" style="width: 100%;">
+          <option value="">(unchanged: {{ target.judge_visible }})</option>
+          <option value="true">Yes — visible directly (Bulk Wave 1/2)</option>
+          <option value="false">No — cloaked / Google-only (Single Wave 3 + note)</option>
+        </select>
+      </div>
+    </div>
+    <div style="margin-bottom: 10px;">
+      <label class="muted">140-char Indonesian submission note (for single submissions):</label>
+      <input type="text" name="submission_note" maxlength="140" value="{{ target.submission_note or '' }}" style="width: 100%;" placeholder="Contoh: Situs slot gacor dengan deposit QRIS/DANA; konten muncul saat dibuka dari Google.">
+    </div>
+    <div style="margin-bottom: 10px;">
+      <label class="muted">Review notes:</label>
+      <input type="text" name="notes" value="{{ target.review_notes or '' }}" style="width: 100%;">
+    </div>
+    <div class="row">
+      <button type="submit" name="decision" value="valid" id="btnValid" class="btn-green">Valid (V)</button>
+      <button type="submit" name="decision" value="reject" id="btnReject" class="btn-red">Reject (R)</button>
+      <button type="submit" name="decision" value="hold" id="btnHold" class="btn-amber">Hold (H)</button>
+      {% if cluster and cluster.valid_count >= 3 %}
+        <button type="submit" formaction="/clusters/{{ cluster.id }}/approve" class="btn-primary">Approve Cluster #{{ cluster.id }} Siblings ({{ cluster.valid_count }}/{{ cluster.size }} valid)</button>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h3 style="margin-top: 0;">Fired Rule Signals (Score: {{ target.rule_score }}, Band: {{ target.rule_band }})</h3>
+    <table>
+      <thead><tr><th>Code</th><th>Cat</th><th>Weight</th><th>Evidence</th></tr></thead>
+      <tbody>
+        {% for s in signals %}
+        <tr>
+          <td><strong>{{ s.code }}</strong></td>
+          <td>{{ s.category }}</td>
+          <td>{{ "%+.1f"|format(s.weight) }}</td>
+          <td class="muted">{{ s.evidence }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted">No signals recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top: 0;">LLM Classifications (First Pass &amp; Second Look)</h3>
+    {% for c in classifications %}
+      <div style="border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 10px;">
+        <div class="row">
+          <span class="badge badge-purple">{{ c.pass_type }}</span>
+          <strong>{{ c.classifier }}</strong>
+          <span class="muted">thinking={{ c.thinking_level }} · ${{ "%.5f"|format(c.cost_usd) }}</span>
+        </div>
+        <div style="margin-top: 4px;">
+          Verdict: <strong>{{ c.category or 'ERROR/BLOCK' }}</strong> · in_scope={{ c.in_scope }} · conf={{ "%.2f"|format(c.confidence or 0) }}
+        </div>
+        <div class="muted">{{ c.summary }}</div>
+        {% if c.evidence %}
+          <ul style="margin: 4px 0 0 18px; font-size: 12px;">
+            {% for e in c.evidence %}<li>{{ e }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    {% else %}
+      <p class="muted">No LLM classification run on this target.</p>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top: 0;">Fetches &amp; Screenshots</h3>
+  <div class="grid grid-2">
+    {% for f in fetches %}
+    <div style="border: 1px solid var(--border); border-radius: 8px; padding: 10px;">
+      <div class="row" style="justify-content: space-between;">
+        <strong>{{ f.profile }}</strong>
+        <span class="muted">HTTP {{ f.http_status or 'ERR' }} · {{ f.started_at.strftime('%m-%d %H:%M') if f.started_at else '' }}</span>
+      </div>
+      <div class="muted mono">Final: {{ f.final_url or f.error or '-' }}</div>
+      <div><strong>Title:</strong> {{ f.title or '-' }}</div>
+      {% if f.screenshot_uri %}
+        {% set rel = f.screenshot_uri.replace('\\', '/').split('evidence/')[-1] %}
+        <img src="/evidence/{{ rel }}" alt="{{ f.profile }}" style="max-width: 100%; border-radius: 6px; margin-top: 8px; border: 1px solid var(--border);">
+      {% endif %}
+      {% if f.text_excerpt %}
+        <details style="margin-top: 6px;"><summary class="muted">Visible text excerpt</summary><pre>{{ f.text_excerpt[:1500] }}</pre></details>
+      {% endif %}
+    </div>
+    {% else %}
+      <p class="muted">No fetches recorded yet.</p>
+    {% endfor %}
+  </div>
+</div>
+
+<script>
+  document.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'v') document.getElementById('btnValid').click();
+    if (k === 'r') document.getElementById('btnReject').click();
+    if (k === 'h') document.getElementById('btnHold').click();
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Second-Look Pool{% endblock %}
+{% block content %}
+<h2>Second-Look Pool (Approval Gate for gemini-4-hydrogen)</h2>
+<p class="muted">Nothing here is sent to <code>gemini-4-hydrogen</code> until you explicitly approve it. Standard: ~${{ "%.4f"|format(est_std) }}/page · Batch: ~${{ "%.4f"|format(est_batch) }}/page.</p>
+
+{% if error_msg %}
+  <div class="alert alert-danger">{{ error_msg }}</div>
+{% endif %}
+
+{% if sl_budget %}
+<div class="card">
+  <div class="row" style="justify-content: space-between;">
+    <div>
+      <strong>Second-Look Budget:</strong>
+      ${{ "%.4f"|format(sl_budget.spent_usd) }} / ${{ "%.2f"|format(sl_budget.cap_usd) }}
+      (Rp {{ "{:,}".format(sl_budget.spent_idr) }} / Rp {{ "{:,}".format(sl_budget.cap_idr) }})
+    </div>
+    <div>
+      Remaining: <strong>${{ "%.4f"|format(sl_budget.remaining_usd) }}</strong>
+      {% if sl_budget.paused %}<span class="badge badge-red">CAP REACHED — APPROVALS PAUSED</span>{% endif %}
+    </div>
+  </div>
+  <div class="bar-bg"><div class="bar-fill {{ 'bar-danger' if sl_budget.paused else '' }}" style="width: {{ sl_budget.pct }}%"></div></div>
+</div>
+{% endif %}
+
+<div class="card">
+  <form method="get" action="/pool" class="row">
+    <label>Reason:
+      <select name="reason">
+        <option value="">All</option>
+        <option value="SL_LOW_CONF" {{ 'selected' if reason_filter == 'SL_LOW_CONF' else '' }}>SL_LOW_CONF</option>
+        <option value="SL_RULES_CONFLICT" {{ 'selected' if reason_filter == 'SL_RULES_CONFLICT' else '' }}>SL_RULES_CONFLICT</option>
+        <option value="SL_FRAUD_REVIEW" {{ 'selected' if reason_filter == 'SL_FRAUD_REVIEW' else '' }}>SL_FRAUD_REVIEW</option>
+      </select>
+    </label>
+    <label>Min Rule Score: <input type="number" step="1" name="min_score" value="{{ min_score }}" style="width: 75px;"></label>
+    <button type="submit" class="btn-primary">Filter</button>
+  </form>
+</div>
+
+<form method="post" action="/pool/bulk" id="bulkForm">
+  <div class="card">
+    <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+      <div class="row">
+        <button type="button" onclick="toggleAll(true)">Select All</button>
+        <button type="button" onclick="toggleAll(false)">Clear</button>
+        <span id="selSummary" class="muted">0 selected · est $0.0000</span>
+      </div>
+      <div class="row">
+        <button type="submit" name="action" value="approve_standard" class="btn-primary">Approve Selected (Standard)</button>
+        <button type="submit" name="action" value="approve_batch" class="btn-amber">Approve Selected (Batch 50%)</button>
+        <button type="submit" name="action" value="decline" class="btn-red">Decline Selected → Manual Queue</button>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th></th><th>Target</th><th>First-Pass Verdict</th><th>Pool Reasons &amp; Rules</th><th>Est. Cost</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for it in items %}
+        <tr>
+          <td><input type="checkbox" name="target_ids" value="{{ it.target.id }}" class="pool-cb" onchange="updateSel()"></td>
+          <td>
+            <a class="mono" href="/targets/{{ it.target.id }}">{{ it.target.submit_url }}</a>
+            <div class="muted">{{ it.target.target_type }} · {{ it.target.first_source }}</div>
+          </td>
+          <td>
+            {% if it.clf %}
+              <strong>{{ it.clf.category }}</strong> ({{ "%.2f"|format(it.clf.confidence or 0) }})
+              <div class="muted">{{ it.clf.summary or '' }}</div>
+            {% else %}
+              <span class="muted">None</span>
+            {% endif %}
+          </td>
+          <td>
+            {% for r in it.target.second_look_reasons or [] %}
+              <span class="badge badge-amber">{{ r }}</span>
+            {% endfor %}
+            <div class="muted">Rule: {{ it.target.rule_score }} ({{ it.target.rule_band }})</div>
+          </td>
+          <td>${{ "%.4f"|format(it.target.second_look_est_cost_usd or est_std) }}</td>
+          <td style="white-space: nowrap;">
+            <button type="submit" formaction="/pool/{{ it.target.id }}/approve" name="mode" value="standard" class="btn-primary" title="Approve Standard">A</button>
+            <button type="submit" formaction="/pool/{{ it.target.id }}/approve" name="mode" value="batch" class="btn-amber" title="Approve Batch">B</button>
+            <button type="submit" formaction="/pool/{{ it.target.id }}/decline" class="btn-red" title="Decline to Manual">D</button>
+            <button type="submit" formaction="/pool/{{ it.target.id }}/decide" name="decision" value="valid" class="btn-green" title="Mark Valid directly">V</button>
+            <button type="submit" formaction="/pool/{{ it.target.id }}/decide" name="decision" value="reject" title="Reject directly">R</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted">No targets waiting in the second-look pool.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+
+<script>
+  const EST_STD = {{ est_std }};
+  const EST_BATCH = {{ est_batch }};
+  function updateSel() {
+    const n = document.querySelectorAll('.pool-cb:checked').length;
+    document.getElementById('selSummary').textContent =
+      `${n} selected · est $${(n * EST_STD).toFixed(4)} std / $${(n * EST_BATCH).toFixed(4)} batch`;
+  }
+  function toggleAll(v) {
+    document.querySelectorAll('.pool-cb').forEach(cb => cb.checked = v);
+    updateSel();
+  }
+</script>
+{% endblock %}

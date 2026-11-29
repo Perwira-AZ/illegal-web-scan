@@ -1,0 +1,160 @@
+# Docker Compose tuned for GCP e2-medium (2 shared vCPU, 4 GB RAM + 2 GB swap) — DESIGN.md §2 & §11
+#
+# Required in .env before `docker compose up -d` (compose refuses to start without them):
+#   POSTGRES_PASSWORD, RADAR_VERIFIER_DB_PASSWORD, RADAR_INTERNAL_TOKEN
+# Generate each with:  openssl rand -hex 24
+
+x-app-db-url: &app_db_url
+  RADAR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-radar_web}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/radar
+
+x-after-migrate: &after_migrate
+  postgres:
+    condition: service_healthy
+  migrate:
+    condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: radar
+      POSTGRES_USER: ${POSTGRES_USER:-radar_web}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - max_connections=60
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-radar_web} -d radar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot: create tables + seeds, then the restricted verifier role (grants need the tables).
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: "no"
+    env_file: .env
+    environment:
+      <<: *app_db_url
+      RADAR_VERIFIER_DB_PASSWORD: ${RADAR_VERIFIER_DB_PASSWORD:?set RADAR_VERIFIER_DB_PASSWORD in .env}
+    command: ["sh", "-c", "radar init-db && radar apply-roles"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app_db_url
+      RADAR_EVIDENCE_DIR: /app/data/evidence
+      RADAR_INTERNAL_TOKEN: ${RADAR_INTERNAL_TOKEN:?set RADAR_INTERNAL_TOKEN in .env}
+    ports:
+      # Bound to localhost ONLY per DESIGN.md §11 — reach via `gcloud compute ssh --tunnel-through-iap -- -L 8080:localhost:8080`
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data/evidence:/app/data/evidence
+    depends_on: *after_migrate
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app_db_url
+    command: ["radar", "scheduler"]
+    depends_on: *after_migrate
+
+  collector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app_db_url
+    command: ["radar", "worker", "--role", "collector"]
+    depends_on: *after_migrate
+
+  enricher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app_db_url
+    command: ["radar", "worker", "--role", "enricher"]
+    depends_on: *after_migrate
+
+  # Loads hostile pages. Least-privilege isolation (§11): non-root, read-only rootfs, /tmp on
+  # tmpfs, restricted DB role, and NO env_file, so no API keys. LLM work is handed to `classifier`.
+  verifier:
+    build:
+      context: .
+      dockerfile: Dockerfile.verifier
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=512M
+    shm_size: "512m"
+    environment:
+      RADAR_DATABASE_URL: postgresql+psycopg://radar_verifier:${RADAR_VERIFIER_DB_PASSWORD:?set RADAR_VERIFIER_DB_PASSWORD in .env}@postgres:5432/radar
+      RADAR_EVIDENCE_DIR: /app/data/evidence
+      RADAR_VERIFIER_PAGE_TIMEOUT_MS: ${RADAR_VERIFIER_PAGE_TIMEOUT_MS:-20000}
+      RADAR_VERIFIER_HARD_TIMEOUT_S: ${RADAR_VERIFIER_HARD_TIMEOUT_S:-45}
+      RADAR_HOST_MIN_INTERVAL_S: ${RADAR_HOST_MIN_INTERVAL_S:-10}
+      RADAR_HOST_MAX_DAILY_LOADS: ${RADAR_HOST_MAX_DAILY_LOADS:-50}
+      RADAR_ENABLE_OCR: "false"
+      # Chromium writes its profile/crash data under HOME; the root filesystem is read-only
+      HOME: /tmp
+    volumes:
+      - ./data/evidence:/app/data/evidence
+    depends_on: *after_migrate
+
+  # Holds the LLM keys: first pass (classify jobs) and approved second looks. It needs write
+  # access to evidence so the PROHIBITED_CONTENT purge (§10) can actually delete files.
+  classifier:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      <<: *app_db_url
+      RADAR_EVIDENCE_DIR: /app/data/evidence
+    # No Chromium in this image: a stale target is refreshed with the HTTP probe only
+    command: ["radar", "worker", "--role", "classifier", "--no-browser"]
+    volumes:
+      - ./data/evidence:/app/data/evidence
+    depends_on: *after_migrate
+
+  ctstream:
+    build:
+      context: ./ctstream
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      RADAR_INGEST_URL: http://web:8080/api/internal/sighting
+      RADAR_INGEST_TOKEN: ${RADAR_INTERNAL_TOKEN:?set RADAR_INTERNAL_TOKEN in .env}
+      CTSTREAM_LOGS: ${CTSTREAM_LOGS:-https://mon.us-east-1.sunlight.letsencrypt.org/2026h2/}
+    depends_on:
+      - web
+
+volumes:
+  pgdata:

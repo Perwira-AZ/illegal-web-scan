@@ -1,0 +1,104 @@
+# Indonesian keyword & slang lexicon (DESIGN.md Appendix A & §6.4)
+keywords:
+  # Judol - slot & casino (text)
+  - {term: "slot gacor", category: gambling, kind: text, weight: 3}
+  - {term: "situs toto", category: gambling, kind: text, weight: 3}
+  - {term: "togel online", category: gambling, kind: text, weight: 3}
+  - {term: "bandar togel", category: gambling, kind: text, weight: 3}
+  - {term: "toto 4d", category: gambling, kind: text, weight: 3}
+  - {term: "togel 4d", category: gambling, kind: text, weight: 3}
+  - {term: "toto macau", category: gambling, kind: text, weight: 2.5}
+  - {term: "maxwin", category: gambling, kind: text, weight: 2.5}
+  - {term: "rtp live", category: gambling, kind: text, weight: 2.5}
+  - {term: "rtp slot", category: gambling, kind: text, weight: 2.5}
+  - {term: "link alternatif", category: gambling, kind: text, weight: 2}
+  - {term: "jp paus", category: gambling, kind: text, weight: 2}
+  - {term: "scatter hitam", category: gambling, kind: text, weight: 2}
+  - {term: "kakek zeus", category: gambling, kind: text, weight: 2}
+  - {term: "gates of olympus", category: gambling, kind: text, weight: 2}
+  - {term: "mahjong ways", category: gambling, kind: text, weight: 2}
+  - {term: "starlight princess", category: gambling, kind: text, weight: 2}
+  - {term: "anti rungkad", category: gambling, kind: text, weight: 2}
+  - {term: "pola gacor", category: gambling, kind: text, weight: 2}
+  - {term: "depo qris", category: gambling, kind: text, weight: 2}
+  - {term: "depo dana", category: gambling, kind: text, weight: 2}
+  - {term: "pulsa tanpa potongan", category: gambling, kind: text, weight: 2}
+  - {term: "wd pasti dibayar", category: gambling, kind: text, weight: 2}
+  - {term: "judi bola", category: gambling, kind: text, weight: 3}
+  - {term: "mix parlay", category: gambling, kind: text, weight: 2.5}
+  - {term: "live casino", category: gambling, kind: text, weight: 2.5}
+  - {term: "sabung ayam", category: gambling, kind: text, weight: 2.5}
+  - {term: "bandar slot", category: gambling, kind: text, weight: 3}
+  - {term: "bo togel", category: gambling, kind: text, weight: 2.5}
+  - {term: "keluaran hk", category: gambling, kind: text, weight: 2}
+  - {term: "pengeluaran sgp", category: gambling, kind: text, weight: 2}
+  - {term: "data sdy", category: gambling, kind: text, weight: 2}
+  - {term: "idn poker", category: gambling, kind: text, weight: 2.5}
+  - {term: "dominoqq", category: gambling, kind: text, weight: 2}
+  - {term: "pkv games", category: gambling, kind: text, weight: 2}
+  - {term: "sv388", category: gambling, kind: text, weight: 2}
+  - {term: "sbobet", category: gambling, kind: text, weight: 2.5}
+
+  # Judol domain tokens (for CT matching & G9)
+  - {term: "gacor", category: gambling, kind: domain_token, weight: 3}
+  - {term: "maxwin", category: gambling, kind: domain_token, weight: 3}
+  - {term: "slot", category: gambling, kind: domain_token, weight: 2}
+  - {term: "toto", category: gambling, kind: domain_token, weight: 2}
+  - {term: "togel", category: gambling, kind: domain_token, weight: 3}
+  - {term: "judol", category: gambling, kind: domain_token, weight: 3}
+  - {term: "sbobet", category: gambling, kind: domain_token, weight: 3}
+  - {term: "rtp", category: gambling, kind: domain_token, weight: 1.5}
+  - {term: "zeus", category: gambling, kind: domain_token, weight: 1.5}
+  - {term: "mahjong", category: gambling, kind: domain_token, weight: 1.5}
+  - {term: "bandar", category: gambling, kind: domain_token, weight: 2}
+  - {term: "kasino", category: gambling, kind: domain_token, weight: 2}
+  - {term: "jp88", category: gambling, kind: domain_token, weight: 2.5}
+  - {term: "slot88", category: gambling, kind: domain_token, weight: 3}
+  - {term: "slot777", category: gambling, kind: domain_token, weight: 3}
+  - {term: "toto4d", category: gambling, kind: domain_token, weight: 3}
+
+  # Pinjol ilegal
+  - {term: "pinjaman online", category: illegal_lending, kind: text, weight: 2}
+  - {term: "pinjol", category: illegal_lending, kind: text, weight: 2}
+  - {term: "tanpa bi checking", category: illegal_lending, kind: text, weight: 3}
+  - {term: "tanpa slik", category: illegal_lending, kind: text, weight: 3}
+  - {term: "tanpa ktp", category: illegal_lending, kind: text, weight: 3}
+  - {term: "data busuk cair", category: illegal_lending, kind: text, weight: 3}
+  - {term: "cair 5 menit", category: illegal_lending, kind: text, weight: 2.5}
+  - {term: "pinpri", category: illegal_lending, kind: text, weight: 2.5}
+  - {term: "pinjaman pribadi", category: illegal_lending, kind: text, weight: 2}
+  - {term: "dana tunai tanpa jaminan", category: illegal_lending, kind: text, weight: 2}
+  - {term: "pinjol", category: illegal_lending, kind: domain_token, weight: 2.5}
+  - {term: "danacepat", category: illegal_lending, kind: domain_token, weight: 2}
+
+  # Phishing & Scams
+  - {term: "dana kaget", category: phishing, kind: text, weight: 2.5}
+  - {term: "saldo dana gratis", category: phishing, kind: text, weight: 2.5}
+  - {term: "brimo festival", category: phishing, kind: text, weight: 3}
+  - {term: "brimo fstv", category: phishing, kind: text, weight: 3}
+  - {term: "perubahan tarif", category: phishing, kind: text, weight: 2.5}
+  - {term: "cek bansos", category: phishing, kind: text, weight: 2}
+  - {term: "daftar bansos", category: phishing, kind: text, weight: 2}
+  - {term: "lelang bea cukai", category: scam_other, kind: text, weight: 2.5}
+  - {term: "barang sitaan bea cukai", category: scam_other, kind: text, weight: 2.5}
+  - {term: "tilang etle", category: phishing, kind: text, weight: 2}
+  - {term: "tugas like", category: scam_other, kind: text, weight: 2.5}
+  - {term: "kerja paruh waktu", category: scam_other, kind: text, weight: 2}
+  - {term: "profit harian", category: investment_fraud, kind: text, weight: 3}
+  - {term: "titip dana", category: investment_fraud, kind: text, weight: 3}
+  - {term: "brimo", category: phishing, kind: brand, weight: 3}
+  - {term: "danakaget", category: phishing, kind: brand, weight: 3}
+  - {term: "bansos", category: phishing, kind: brand, weight: 2.5}
+  - {term: "livinmandiri", category: phishing, kind: brand, weight: 3}
+  - {term: "mybca", category: phishing, kind: brand, weight: 3}
+  - {term: "etilang", category: phishing, kind: brand, weight: 2.5}
+
+  # Negative / noise terms
+  - {term: "baca juga", category: benign, kind: negative, weight: -3}
+  - {term: "bahaya judi online", category: benign, kind: negative, weight: -5}
+  - {term: "satgas pemberantasan judi", category: benign, kind: negative, weight: -5}
+  - {term: "skripsi", category: benign, kind: negative, weight: -4}
+  - {term: "abstrak", category: benign, kind: negative, weight: -4}
+  - {term: "ditangkap polisi", category: benign, kind: negative, weight: -4}
+  - {term: "diblokir komdigi", category: benign, kind: negative, weight: -4}
+  - {term: "diblokir kominfo", category: benign, kind: negative, weight: -4}

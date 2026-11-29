@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Review Queue{% endblock %}
+{% block content %}
+<h2>Review Queue</h2>
+
+<div class="card">
+  <form method="get" action="/review" class="row">
+    <label>Status:
+      <select name="status">
+        {% for st in ['needs_manual', 'all', 'auto_valid', 'manual_valid', 'awaiting_second_look', 'on_hold', 'new', 'pending_recheck', 'auto_rejected', 'manual_rejected', 'dead'] %}
+        <option value="{{ st }}" {{ 'selected' if status_filter == st else '' }}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Check Code:
+      <select name="check">
+        <option value="">All checks</option>
+        {% for ct in check_types %}
+        <option value="{{ ct.code }}" {{ 'selected' if check_filter == ct.code else '' }}>{{ ct.code }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Category:
+      <select name="category">
+        <option value="">All</option>
+        {% for c in ['gambling','illegal_lending','phishing','investment_fraud','scam_other','compromised_site','adult','piracy'] %}
+        <option value="{{ c }}" {{ 'selected' if category_filter == c else '' }}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn-primary">Filter</button>
+  </form>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th>Prio</th><th>Target URL</th><th>Category</th><th>Rule / LLM</th><th>Manual Checks</th><th>Status</th></tr>
+    </thead>
+    <tbody>
+      {% for t in targets %}
+      <tr>
+        <td><strong>{{ t.manual_priority }}</strong></td>
+        <td>
+          <a class="mono" href="/targets/{{ t.id }}">{{ t.submit_url }}</a>
+          <div class="muted">{{ t.target_type }} · {{ t.first_source }}{% if t.cluster_id %} · <a href="/review?status=all&cluster_id={{ t.cluster_id }}">Cluster #{{ t.cluster_id }}</a>{% endif %}</div>
+        </td>
+        <td>{{ t.category or '-' }}</td>
+        <td>
+          Rule: {{ t.rule_score }} ({{ t.rule_band }})
+          {% if t.llm_category %}<div class="muted">LLM: {{ t.llm_category }} ({{ "%.2f"|format(t.llm_confidence or 0) }})</div>{% endif %}
+        </td>
+        <td>
+          {% for code in t.manual_checks or [] %}
+            <span class="badge badge-amber">{{ code }}</span>
+          {% endfor %}
+        </td>
+        <td><span class="badge">{{ t.verification_status }}</span></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No targets match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

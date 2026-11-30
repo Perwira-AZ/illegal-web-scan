@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import logging
+import sys
 
 import uvicorn
 
@@ -76,9 +78,19 @@ def main(argv: list[str] | None = None) -> None:
 
     p_rewave = sub.add_parser(
         "reclassify-waves",
-        help="Re-evaluate wave assignments for existing valid targets (moves SEO poisoning / hidden HTML to Wave 3 Singles)",
+        help=(
+            "Recheck waves of valid targets: pages whose illegal content is only in hidden HTML "
+            "go to Wave 3 (single entry with note); pages with visible illegal content go back "
+            "to the bulk waves"
+        ),
     )
     p_rewave.add_argument("--dry-run", action="store_true", help="Preview changes without modifying the database")
+    p_rewave.add_argument(
+        "--csv",
+        metavar="PATH",
+        default=None,
+        help="Write one row per checked target to PATH ('-' for stdout; the summary then goes to stderr)",
+    )
 
     args = parser.parse_args(argv)
     settings = get_settings()
@@ -167,14 +179,93 @@ def main(argv: list[str] | None = None) -> None:
         init_db()
         with get_session() as s:
             result = reclassify_existing_waves(s, dry_run=args.dry_run)
-        mode_lbl = "DRY RUN" if args.dry_run else "APPLIED"
-        print(
-            f"[{mode_lbl}] Scanned {result['scanned']} valid targets: "
-            f"moved_to_wave3={result['moved_to_wave3']}, moved_other={result['moved_other']}, "
-            f"unchanged={result['unchanged']}, notes_drafted={result['notes_drafted']}"
+            if args.dry_run:
+                s.rollback()  # belt and braces: a preview must never write
+        out = sys.stderr if args.csv == "-" else sys.stdout
+        if args.csv:
+            _write_reclassify_csv(result["rows"], args.csv)
+        _print_reclassify_summary(result, out=out, csv_path=args.csv)
+
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value: object) -> object:
+    """Page-derived text must not run as a formula when the report is opened in a spreadsheet."""
+    if isinstance(value, str) and value.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def _write_reclassify_csv(rows: list[dict], path: str) -> None:
+    fields = list(rows[0]) if rows else ["id", "url", "change"]
+    fh = sys.stdout if path == "-" else open(path, "w", encoding="utf-8", newline="")
+    try:
+        writer = csv.DictWriter(fh, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: _csv_safe(v) for k, v in row.items()})
+    finally:
+        if fh is not sys.stdout:
+            fh.close()
+
+
+def _print_reclassify_summary(result: dict, *, out, csv_path: str | None) -> None:
+    counts = result["counts"]
+    rows = result["rows"]
+    label = "DRY RUN, nothing changed" if result["dry_run"] else "APPLIED"
+
+    def say(text: str = "") -> None:
+        print(text, file=out)
+
+    def wave(w: object) -> str:
+        return f"W{w}" if w is not None else "W-"
+
+    say(f"[{label}] Checked {result['scanned']} valid, unsubmitted targets.")
+    say(f"  Into Wave 3, single entry with note: {counts.get('to_wave3', 0)}")
+    say(f"  Out of Wave 3, back to bulk (illegal content visible): {counts.get('out_of_wave3', 0)}")
+    say(f"  Other wave changes: {counts.get('wave_change', 0)}")
+    vis = ", ".join(
+        f"{k.split(':', 1)[1]} {v}" for k, v in sorted(counts.items()) if k.startswith("visibility:")
+    )
+    say(f"  Page check: {vis or 'none'}")
+    notes = ", ".join(f"{k.split(':', 1)[1]} {v}" for k, v in sorted(counts.items()) if k.startswith("note:"))
+    say(f"  Notes: {notes or 'no changes'}")
+
+    for change, title in (
+        ("to_wave3", "Into Wave 3"),
+        ("out_of_wave3", "Out of Wave 3"),
+        ("wave_change", "Other wave changes"),
+    ):
+        picked = [r for r in rows if r["change"] == change]
+        if not picked:
+            continue
+        say()
+        say(f"{title} ({len(picked)}):")
+        for r in picked:
+            detail = (
+                r["hidden_terms"] or r["title_meta_terms"] or r["visible_terms"]
+                or (f"redirects to {r['redirects_to']}" if r["redirects_to"] else "")
+                or r["visibility_reason"]
+            )
+            say(f"  #{r['id']} {wave(r['wave_before'])} -> {wave(r['wave_after'])}  {r['wave_reason']} [{detail}]  {r['url']}")
+
+    checked = [r for r in rows if r["check_applies"]]
+    flagged = [
+        (status, sum(1 for r in checked if r["visibility"] == status), hint)
+        for status, hint in (
+            ("uncertain", "the page check couldn't decide; look at these by hand"),
+            ("no_illegal_text", "no gambling text in the saved HTML; confirm they are still illegal"),
+            ("no_html", "no saved HTML to check"),
         )
-        for sample in result["samples"]:
-            print(f"  #{sample['id']} W{sample['from']} -> W{sample['to']} ({sample['reason']}): {sample['url']}")
+    ]
+    if any(n for _s, n, _h in flagged):
+        say()
+        say("Left in their bulk wave:")
+        for status, n, hint in flagged:
+            if n:
+                say(f"  {status}: {n} ({hint})")
+        say("  " + ("The CSV report lists them." if csv_path else "Rerun with --csv report.csv to list them."))
 
 
 if __name__ == "__main__":

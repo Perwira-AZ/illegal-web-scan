@@ -55,6 +55,13 @@ cd ctstream; go test ./...
 4. Access the web UI over an IAP tunnel: `gcloud compute ssh radar-vm --zone=asia-southeast2-a --tunnel-through-iap -- -L 8080:localhost:8080`.
 5. Run nightly backups and download them over IAP (there's no GCS bucket): [scripts/backup.sh](scripts/backup.sh).
 
+**Rechecking waves for existing entries.** New entries get their wave automatically. To recheck entries saved earlier (for example after the hidden-content rule changes), preview first, then apply:
+```bash
+sudo docker compose exec -T web radar reclassify-waves --dry-run --csv - > waves-preview.csv
+sudo docker compose exec web radar reclassify-waves
+```
+Only pages whose illegal content is hidden in the HTML (hidden elements, or only in `<title>`/meta) go to Wave 3. A page that redirects visitors to another site is judged by where they land, so a doorway that forwards to a gambling site stays in its bulk wave. Pages the check can't decide stay where they are and are marked in the CSV.
+
 **Container roles:**
 - `verifier` loads the hostile pages. It has no API keys and uses a database role that can't change budgets, settings or reviews.
 - `classifier` holds the LLM keys and runs the DeepSeek first pass and the approved Gemini second looks.

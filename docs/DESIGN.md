@@ -955,7 +955,7 @@ A compromised browser container therefore can't drop tables.
 |---|---|---|
 | 1 | 5 Dec 00:00 | Verified, high duplicate risk (contested by other teams), visible on a direct visit |
 | 2 | From 00:30 | Verified, low duplicate risk |
-| 3 | Through the day | Manually verified edge cases (cloaked pages, hubs) as single entries with notes |
+| 3 | Through the day | Edge cases as single entries with notes: cloaked pages, hubs, redirectors, and pages whose illegal content is only in hidden HTML (SEO spam). A page that visibly shows illegal content stays in Wave 1 or 2, even if it also carries hidden spam. A page that redirects to another site is judged by where the visitor lands. |
 | Live | Until about 23:30 | Fresh finds from CT, urlscan and search, with search freshness set to the past day |
 | Hold | n/a | Blocked, out of scope, sensitive, or waiting on organizer answers |
 

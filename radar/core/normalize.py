@@ -105,6 +105,13 @@ class NormalizedURL:
     validation_errors: list[str] = field(default_factory=list)
 
 
+def registered_domain_of(host: str) -> str:
+    """Registrable domain per the PSL, private suffixes included (a.pages.dev and b.pages.dev
+    are different sites)."""
+    ext = _TLD_EXTRACTOR(host or "")
+    return f"{ext.domain}.{ext.suffix}" if ext.domain and ext.suffix else (host or "")
+
+
 def normalize_text(text: str) -> str:
     """Normalize stylized Unicode (𝐒𝐋𝐎𝐓 -> slot), zero-width chars, and common leetspeak."""
     if not text:

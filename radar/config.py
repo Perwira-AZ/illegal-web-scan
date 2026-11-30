@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     deepseek_enabled: bool = Field(default=True)
     deepseek_api_key: str = Field(default="")
     deepseek_base_url: str = Field(default="https://api.sandbase.ai/v1")
-    deepseek_model: str = Field(default="deepseek/deepseek-v4.1-flash-free")
+    deepseek_model: str = Field(default="deepseek/deepseek-v4.1-flash:free")
     deepseek_thinking: str = Field(default="low")
     deepseek_max_retries: int = Field(default=2)
 

@@ -251,79 +251,85 @@ def test_prompt_injection_forces_manual_review(db_session):
 
 
 @pytest.mark.asyncio
-async def test_sandbase_free_deepseek_first_pass_zero_cost_and_gemini_fallback(db_session):
+async def test_sandbase_free_deepseek_first_pass_zero_cost_and_gemini_fallback(db_session, monkeypatch):
+    from radar.config import get_settings
     from radar.core.budget import compute_llm_cost_usd
     from radar.verify.classifier import _strip_json_fences
 
-    # 1. Free model always computes $0.000000
-    assert (
-        compute_llm_cost_usd("deepseek/deepseek-v4.1-flash-free", 5000, 0, 500, 350)
-        == Decimal("0.000000")
-    )
-    assert _strip_json_fences('```json\n{"a": 1}\n```') == '{"a": 1}'
-
-    # 2. Free SandBase primary still runs even when gemini_first budget is paused!
-    b = db_session.get(Budget, "gemini_first")
-    b.paused = True
-    db_session.flush()
-
-    res = ingest_sighting(db_session, "https://sandbase-free-test.xyz/", collector="brave", enqueue=False)
-    t = db_session.get(Target, res.target_id)
-    t.judge_visible = True
-    fetch = _make_fetch(
-        db_session, t, "<html><head><title>Promo RTP Live Slot Gacor</title></head><body>Min depo 10k.</body></html>"
-    )
-    rule_res = evaluate_rules(db_session, t, fetch)
-
-    ds_ok = FakeProvider(
-        ClassifierVerdict(
-            category="gambling",
-            in_scope=True,
-            targets_indonesia=True,
-            confidence=0.91,
-            evidence=["RTP Live"],
-            summary="Gambling promo.",
-            submission_note="Situs judol.",
+    monkeypatch.setenv("RADAR_DEEPSEEK_MODEL", "deepseek/deepseek-v4.1-flash:free")
+    get_settings.cache_clear()
+    try:
+        # 1. Free model always computes $0.000000
+        assert (
+            compute_llm_cost_usd("deepseek/deepseek-v4.1-flash:free", 5000, 0, 500, 350)
+            == Decimal("0.000000")
         )
-    )
-    clf = await run_classification(db_session, t, fetch, rule_res, pass_type="first_pass", provider=ds_ok)
-    assert clf.classifier == "deepseek/deepseek-v4.1-flash-free"
-    assert clf.cost_usd == Decimal("0.000000")
-    assert b.spent_usd == Decimal("0")
+        assert _strip_json_fences('```json\n{"a": 1}\n```') == '{"a": 1}'
 
-    # 3. When DeepSeek fails (e.g. 429) and gemini_first budget is active, falls back to gemini-3.8-flash
-    b.paused = False
-    db_session.flush()
+        # 2. Free SandBase primary still runs even when gemini_first budget is paused!
+        b = db_session.get(Budget, "gemini_first")
+        b.paused = True
+        db_session.flush()
 
-    class FailingProvider:
-        async def classify(self, user_prompt, screenshot_path, *, model, thinking_level):
-            return ProviderResponse(
-                verdict=None, model=model, thinking_level=thinking_level, error="429 rate limited"
+        res = ingest_sighting(db_session, "https://sandbase-free-test.xyz/", collector="brave", enqueue=False)
+        t = db_session.get(Target, res.target_id)
+        t.judge_visible = True
+        fetch = _make_fetch(
+            db_session, t, "<html><head><title>Promo RTP Live Slot Gacor</title></head><body>Min depo 10k.</body></html>"
+        )
+        rule_res = evaluate_rules(db_session, t, fetch)
+
+        ds_ok = FakeProvider(
+            ClassifierVerdict(
+                category="gambling",
+                in_scope=True,
+                targets_indonesia=True,
+                confidence=0.91,
+                evidence=["RTP Live"],
+                summary="Gambling promo.",
+                submission_note="Situs judol.",
             )
-
-    gem_fb = FakeProvider(
-        ClassifierVerdict(
-            category="gambling",
-            in_scope=True,
-            targets_indonesia=True,
-            confidence=0.90,
-            evidence=["Slot Gacor"],
-            summary="Fallback confirmed gambling.",
-            submission_note="Situs slot gacor.",
         )
-    )
-    clf_fb = await run_classification(
-        db_session,
-        t,
-        fetch,
-        rule_res,
-        pass_type="first_pass",
-        provider=FailingProvider(),
-        fallback_provider=gem_fb,
-    )
-    assert clf_fb.classifier == "gemini-3.8-flash"
-    assert clf_fb.cost_usd > Decimal("0")
-    assert b.spent_usd == clf_fb.cost_usd
+        clf = await run_classification(db_session, t, fetch, rule_res, pass_type="first_pass", provider=ds_ok)
+        assert clf.classifier == "deepseek/deepseek-v4.1-flash:free"
+        assert clf.cost_usd == Decimal("0.000000")
+        assert b.spent_usd == Decimal("0")
+
+        # 3. When DeepSeek fails (e.g. 429) and gemini_first budget is active, falls back to gemini-3.8-flash
+        b.paused = False
+        db_session.flush()
+
+        class FailingProvider:
+            async def classify(self, user_prompt, screenshot_path, *, model, thinking_level):
+                return ProviderResponse(
+                    verdict=None, model=model, thinking_level=thinking_level, error="429 rate limited"
+                )
+
+        gem_fb = FakeProvider(
+            ClassifierVerdict(
+                category="gambling",
+                in_scope=True,
+                targets_indonesia=True,
+                confidence=0.90,
+                evidence=["Slot Gacor"],
+                summary="Fallback confirmed gambling.",
+                submission_note="Situs slot gacor.",
+            )
+        )
+        clf_fb = await run_classification(
+            db_session,
+            t,
+            fetch,
+            rule_res,
+            pass_type="first_pass",
+            provider=FailingProvider(),
+            fallback_provider=gem_fb,
+        )
+        assert clf_fb.classifier == "gemini-3.8-flash"
+        assert clf_fb.cost_usd > Decimal("0")
+        assert b.spent_usd == clf_fb.cost_usd
+    finally:
+        get_settings.cache_clear()
 
 
 @pytest.mark.asyncio
@@ -394,3 +400,87 @@ async def test_adult_and_piracy_route_to_wave4_and_purge_adult_screenshot(db_ses
     assert ta.verification_status == "auto_valid"
     assert ta.category == "adult"
     assert ta.wave == 4
+
+
+@pytest.mark.asyncio
+async def test_seo_poisoning_and_hidden_html_route_to_wave3_and_reclassify_backfills(db_session):
+    from radar.verify.decision import reclassify_existing_waves
+
+    # 1. Incoming site with hidden display:none gambling HTML -> classified compromised_site -> Wave 3 with note
+    r_hid = ingest_sighting(db_session, "https://normalblog.org/about", collector="urlscan", enqueue=False)
+    t_hid = db_session.get(Target, r_hid.target_id)
+    t_hid.judge_visible = True
+    f_hid = _make_fetch(
+        db_session,
+        t_hid,
+        """
+        <html><head><title>SLOT GACOR MAXWIN - SITUS TOTO</title></head>
+        <body>
+          <div style="display:none">slot gacor pragmatic play min depo 10k qris dana</div>
+          <p>Slot Gacor Pragmatic Play PG Soft min depo 10k via QRIS BCA DANA keluaran HK SGP.</p>
+        </body></html>
+        """,
+    )
+    assert f_hid.has_hidden_links is True
+    rr_hid = evaluate_rules(db_session, t_hid, f_hid)
+    hid_provider = FakeProvider(
+        ClassifierVerdict(
+            category="compromised_site",
+            in_scope=True,
+            targets_indonesia=True,
+            confidence=0.92,
+            evidence=["Hidden display:none gambling div"],
+            summary="Normal blog carrying hidden gambling HTML.",
+            submission_note="",
+        )
+    )
+    clf_hid = await run_classification(db_session, t_hid, f_hid, rr_hid, pass_type="first_pass", provider=hid_provider)
+    apply_decision_table(db_session, t_hid, rr_hid, latest_clf=clf_hid, fetch=f_hid)
+    assert t_hid.verification_status == "auto_valid"
+    assert t_hid.wave == 3
+    assert t_hid.submission_note and "HTML" in t_hid.submission_note
+
+    # 2. Previously saved Wave 1/2 entries: disguised compromised site + meta-only SEO spam + plain visible judol
+    r_old_seo = ingest_sighting(db_session, "https://cuisinejourney.com/lebanon", collector="urlscan", enqueue=False)
+    t_old_seo = db_session.get(Target, r_old_seo.target_id)
+    t_old_seo.category = "gambling"
+    t_old_seo.verification_status = "auto_valid"
+    t_old_seo.judge_visible = True
+    t_old_seo.wave = 1
+    t_old_seo.submission_note = "Situs memuat konten judi online SOMATOTO yang disusupkan pada web cuisinejourney.com."
+
+    r_old_comp = ingest_sighting(db_session, "https://putraapple.com/", collector="urlscan", enqueue=False)
+    t_old_comp = db_session.get(Target, r_old_comp.target_id)
+    t_old_comp.category = "compromised_site"
+    t_old_comp.verification_status = "auto_valid"
+    t_old_comp.judge_visible = True
+    t_old_comp.wave = 1
+
+    r_plain = ingest_sighting(db_session, "https://slotgacor999.xyz/", collector="crtsh", enqueue=False)
+    t_plain = db_session.get(Target, r_plain.target_id)
+    t_plain.category = "gambling"
+    t_plain.verification_status = "auto_valid"
+    t_plain.judge_visible = True
+    t_plain.wave = 2
+    t_plain.submission_note = "Situs judi slot gacor langsung tampil dengan deposit QRIS."
+    _make_fetch(
+        db_session,
+        t_plain,
+        "<html><head><title>Slot Gacor 999</title></head><body>Slot gacor maxwin togel toto pragmatic play deposit qris.</body></html>",
+    )
+    db_session.flush()
+
+    # Dry run previews without mutating
+    preview = reclassify_existing_waves(db_session, dry_run=True)
+    assert preview["moved_to_wave3"] == 2
+    assert t_old_seo.wave == 1
+    assert t_old_comp.wave == 1
+
+    # Real run moves SEO/compromised to Wave 3 & drafts note for blank one, leaves plain visible judol in Wave 2
+    applied = reclassify_existing_waves(db_session, dry_run=False)
+    assert applied["moved_to_wave3"] == 2
+    assert applied["notes_drafted"] >= 1
+    assert t_old_seo.wave == 3
+    assert t_old_comp.wave == 3
+    assert t_old_comp.submission_note
+    assert t_plain.wave == 2

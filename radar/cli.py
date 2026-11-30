@@ -17,6 +17,7 @@ from radar.core.intake import ingest_sighting
 from radar.db.models import Target
 from radar.db.seed import seed_all
 from radar.db.session import get_session, init_db
+from radar.verify.decision import reclassify_existing_waves
 from radar.verify.enrich import enrich_target
 from radar.verify.pipeline import verify_target
 from radar.web.export_service import generate_writeup_csv
@@ -72,6 +73,12 @@ def main(argv: list[str] | None = None) -> None:
 
     p_csv = sub.add_parser("export-csv", help="Print write-up CSV to stdout")
     p_csv.add_argument("--output", "-o", default=None)
+
+    p_rewave = sub.add_parser(
+        "reclassify-waves",
+        help="Re-evaluate wave assignments for existing valid targets (moves SEO poisoning / hidden HTML to Wave 3 Singles)",
+    )
+    p_rewave.add_argument("--dry-run", action="store_true", help="Preview changes without modifying the database")
 
     args = parser.parse_args(argv)
     settings = get_settings()
@@ -155,6 +162,19 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Wrote {args.output}")
         else:
             print(csv_text)
+
+    elif args.cmd == "reclassify-waves":
+        init_db()
+        with get_session() as s:
+            result = reclassify_existing_waves(s, dry_run=args.dry_run)
+        mode_lbl = "DRY RUN" if args.dry_run else "APPLIED"
+        print(
+            f"[{mode_lbl}] Scanned {result['scanned']} valid targets: "
+            f"moved_to_wave3={result['moved_to_wave3']}, moved_other={result['moved_other']}, "
+            f"unchanged={result['unchanged']}, notes_drafted={result['notes_drafted']}"
+        )
+        for sample in result["samples"]:
+            print(f"  #{sample['id']} W{sample['from']} -> W{sample['to']} ({sample['reason']}): {sample['url']}")
 
 
 if __name__ == "__main__":

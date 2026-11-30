@@ -63,7 +63,7 @@ MODEL_PRICING_USD_PER_1M: dict[str, tuple[Decimal, Decimal, Decimal, Decimal, De
         Decimal("0.15"),
         Decimal("0.60"),
     ),
-    "deepseek/deepseek-v4.1-flash-free": (
+    "deepseek/deepseek-v4.1-flash:free": (
         Decimal("0"),
         Decimal("0"),
         Decimal("0"),

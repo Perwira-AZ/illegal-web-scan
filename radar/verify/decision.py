@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from radar.core.budget import (
@@ -13,8 +16,8 @@ from radar.core.budget import (
     estimate_second_look_cost_usd,
 )
 from radar.db.jobs import enqueue_job
-from radar.db.models import Classification, Fetch, ManualCheckType, Review, Target, utcnow
-from radar.verify.rules import RuleEvalResult
+from radar.db.models import Classification, Fetch, ManualCheckType, Review, Signal, Target, utcnow
+from radar.verify.rules import H2_INJECTED_PATH_RE, RuleEvalResult
 
 OUT_OF_SCOPE_CATEGORIES = {"other_illegal"}
 ADULT_PIRACY_CATEGORIES = {"adult", "piracy"}
@@ -32,6 +35,23 @@ ILLEGAL_IN_SCOPE = {
 }
 
 RECHECK_DELAYS_HOURS = (1, 6, 24, 72)
+
+SEO_POISONING_SIGNAL_CODES = {"H1", "H2", "H3", "G8"}
+_SEO_TEXT_RE = re.compile(
+    r"(?:"
+    r"seo\s*(?:spam|poison|parasit|inject)|parasite\s*seo|"
+    r"disusupkan|tersusup|disusupi|berkedok|tersembunyi|"
+    r"hidden\s*(?:html|link|text|element|div|iframe)|"
+    r"elemen\s*tersembunyi|kode\s*html|source\s*html|"
+    r"meta\s*(?:tag|title|description)|"
+    r"cloaking|cloaked|kompromi|compromised|injected|defaced|doorway"
+    r")",
+    re.IGNORECASE,
+)
+_GAMBLING_KW_RE = re.compile(
+    r"(?:slot|gacor|togel|toto|maxwin|rtp|judol|judi|sbobet|bandar|pragmatic)",
+    re.IGNORECASE,
+)
 
 
 def evaluate_second_look_pool_triggers(
@@ -238,7 +258,7 @@ def record_manual_decision(
     if category:
         target.category = category
 
-    assign_dup_risk_and_wave(target)
+    assign_dup_risk_and_wave(target, session=session)
 
     session.add(
         Review(
@@ -331,7 +351,113 @@ def compute_manual_priority(session: Session, target: Target, check_codes: list[
     return max(1, min(100, int(round(base_value / denom))))
 
 
-def assign_dup_risk_and_wave(target: Target) -> None:
+def detect_seo_poisoning_or_hidden(
+    target: Target,
+    *,
+    session: Session | None = None,
+    fetch: Fetch | None = None,
+    rule_result: RuleEvalResult | None = None,
+    latest_clf: Classification | None = None,
+) -> tuple[bool, str | None]:
+    """
+    Detect SEO spamming / SEO poisoning / hidden HTML / compromised or disguised pages
+    where a human judge opening the URL directly might think the page looks clean unless
+    guided by a 140-char Indonesian note (Wave 3 Single Entry).
+    """
+    # 1. Compromised site category or institutional compromised path
+    if target.category == "compromised_site" or target.target_type == "compromised_path":
+        return (True, "compromised_site")
+
+    # 2. Rule signals for compromised/injected path, hidden HTML links, or AMP doorway
+    fired_codes: set[str] = set()
+    if rule_result is not None:
+        fired_codes = {s.code for s in rule_result.signals}
+    elif session is not None and target.id is not None:
+        rows = (
+            session.execute(select(Signal.code).where(Signal.target_id == target.id))
+            .scalars()
+            .all()
+        )
+        fired_codes = set(rows)
+
+    hit_codes = fired_codes & SEO_POISONING_SIGNAL_CODES
+    if hit_codes:
+        if "H3" in hit_codes:
+            return (True, "hidden_html_links")
+        if "G8" in hit_codes:
+            return (True, "amp_doorway")
+        return (True, "injected_path")
+
+    # 3. Fetch-level HTML indicators (hidden links, injected path pattern, meta/path-only SEO spam)
+    f = fetch
+    if f is None and session is not None and target.id is not None:
+        f = (
+            session.execute(
+                select(Fetch).where(Fetch.target_id == target.id).order_by(Fetch.id.desc()).limit(1)
+            )
+            .scalars()
+            .first()
+        )
+    if f is not None:
+        if f.has_hidden_links:
+            return (True, "hidden_html_links")
+        # Path or <title>/<meta> has gambling terms while visible body has very few/none -> SEO poisoning
+        meta_path = f"{target.path or ''} {f.title or ''} {f.meta_description or ''}"
+        body_hits = len(_GAMBLING_KW_RE.findall(f.text_excerpt or ""))
+        if _GAMBLING_KW_RE.search(meta_path) and body_hits < 2:
+            return (True, "meta_or_path_only_seo")
+        if f.amphtml_url and body_hits < 3:
+            return (True, "amp_doorway")
+
+    if target.path and H2_INJECTED_PATH_RE.search(target.path):
+        return (True, "injected_path")
+
+    # 4. LLM summary / note / evidence mentions SEO spam, hidden HTML, injection, or disguise ("berkedok")
+    clf_evidence = " ".join(latest_clf.evidence or []) if latest_clf else ""
+    if not clf_evidence and session is not None and target.id is not None:
+        clf_row = (
+            session.execute(
+                select(Classification)
+                .where(Classification.target_id == target.id)
+                .order_by(Classification.id.desc())
+                .limit(1)
+            )
+            .scalars()
+            .first()
+        )
+        if clf_row is not None:
+            clf_evidence = f"{clf_row.summary or ''} {' '.join(clf_row.evidence or [])}"
+
+    combined_notes = f"{target.evidence_summary or ''} {target.submission_note or ''} {clf_evidence}"
+    if _SEO_TEXT_RE.search(combined_notes):
+        return (True, "disguised_or_seo_note")
+
+    return (False, None)
+
+
+def _draft_seo_submission_note(target: Target, reason: str | None) -> str:
+    """Draft a concise <=140 char Indonesian note for judges when a Wave 3 target has no note."""
+    if reason == "hidden_html_links":
+        return "Halaman memuat tautan/elemen HTML judol tersembunyi (display:none/off-screen); cek Inspect Element / View Source."
+    if reason == "meta_or_path_only_seo":
+        return "SEO poisoning: kata kunci judol ada di path/title/meta HTML walau tampilan tampak normal; cek View Source HTML."
+    if reason == "amp_doorway":
+        return "Halaman AMP/doorway SEO spam yang mengarahkan ke situs judol; periksa link tujuan atau tag amphtml di source HTML."
+    if reason in ("compromised_site", "injected_path"):
+        return "Situs tersusup (SEO poisoning/parasite SEO) dengan konten/link judol di path atau HTML; cek isi halaman & source HTML."
+    if target.cloaking_detected or target.judge_visible is False:
+        return "Halaman memakai cloaking (konten ilegal muncul lewat pencarian Google/mobile); cek lewat Google atau source HTML."
+    return "Konten ilegal disamarkan/tersembunyi pada halaman; cek elemen HTML, link keluar, atau source halaman."
+
+
+def assign_dup_risk_and_wave(
+    target: Target,
+    *,
+    session: Session | None = None,
+    fetch: Fetch | None = None,
+    rule_result: RuleEvalResult | None = None,
+    latest_clf: Classification | None = None,
+) -> None:
     """Compute `dup_risk`, `priority`, and submission `wave` per DESIGN.md §9."""
     # Duplicate risk heuristic
     if target.first_source in ("ctstream", "crtsh", "pivot_direct", "hub_expand"):
@@ -352,18 +478,123 @@ def assign_dup_risk_and_wave(target: Target) -> None:
         if target.trustpositif_status == "listed":
             target.wave = 5  # Hold until organizers confirm TrustPositif rule
             target.priority = Decimal("20")
-        elif target.category in ADULT_PIRACY_CATEGORIES:
+            return
+
+        if target.category in ADULT_PIRACY_CATEGORIES:
             target.wave = 4  # Separate Wave 4 for Adult & Piracy
             target.priority = Decimal("60")
-        elif target.cloaking_detected or target.judge_visible is False or target.target_type in ("hub_page", "redirector"):
+            return
+
+        is_seo_or_hidden, seo_reason = detect_seo_poisoning_or_hidden(
+            target,
+            session=session,
+            fetch=fetch,
+            rule_result=rule_result,
+            latest_clf=latest_clf,
+        )
+        needs_single_note = (
+            target.cloaking_detected
+            or target.judge_visible is False
+            or target.target_type in ("hub_page", "redirector")
+            or is_seo_or_hidden
+        )
+        if needs_single_note:
             target.wave = 3  # Single submissions with Indonesian notes
             target.priority = Decimal("70")
+            if not target.submission_note:
+                target.submission_note = _draft_seo_submission_note(target, seo_reason)[:140]
         elif target.dup_risk == "high":
             target.wave = 1  # Submit immediately at 00:00 WIB to win race
             target.priority = Decimal("95")
         else:
             target.wave = 2  # Low duplicate risk bulk waves
             target.priority = Decimal("85")
+
+
+def reclassify_existing_waves(
+    session: Session,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """
+    Backfill wave assignments across ALL existing valid unsubmitted targets so previously
+    discovered SEO-poisoning / hidden-HTML / compromised entries move to Wave 3 (Single w/ Note).
+    """
+    targets = (
+        session.execute(
+            select(Target).where(
+                Target.verification_status.in_(["auto_valid", "manual_valid"]),
+                Target.do_not_submit.is_(False),
+                Target.submission_status != "submitted",
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    moved_to_wave3: list[dict[str, Any]] = []
+    moved_other: list[dict[str, Any]] = []
+    unchanged = 0
+    notes_drafted = 0
+
+    for t in targets:
+        old_wave = t.wave
+        old_note = t.submission_note
+        is_seo, reason = detect_seo_poisoning_or_hidden(t, session=session)
+
+        if dry_run:
+            # Compute target wave without mutating DB state
+            probe_wave = old_wave
+            if t.trustpositif_status == "listed":
+                probe_wave = 5
+            elif t.category in ADULT_PIRACY_CATEGORIES:
+                probe_wave = 4
+            elif (
+                t.cloaking_detected
+                or t.judge_visible is False
+                or t.target_type in ("hub_page", "redirector")
+                or is_seo
+            ):
+                probe_wave = 3
+            elif t.dup_risk == "high":
+                probe_wave = 1
+            else:
+                probe_wave = 2
+
+            if probe_wave != old_wave:
+                rec = {"id": t.id, "url": t.submit_url, "from": old_wave, "to": probe_wave, "reason": reason or "rule"}
+                if probe_wave == 3:
+                    moved_to_wave3.append(rec)
+                else:
+                    moved_other.append(rec)
+            else:
+                unchanged += 1
+            continue
+
+        assign_dup_risk_and_wave(t, session=session)
+        if t.submission_note and not old_note:
+            notes_drafted += 1
+        if t.wave != old_wave:
+            rec = {"id": t.id, "url": t.submit_url, "from": old_wave, "to": t.wave, "reason": reason or "rule"}
+            if t.wave == 3:
+                moved_to_wave3.append(rec)
+            else:
+                moved_other.append(rec)
+        else:
+            unchanged += 1
+
+    if not dry_run:
+        session.flush()
+
+    return {
+        "scanned": len(targets),
+        "moved_to_wave3": len(moved_to_wave3),
+        "moved_other": len(moved_other),
+        "unchanged": unchanged,
+        "notes_drafted": notes_drafted,
+        "dry_run": dry_run,
+        "samples": moved_to_wave3[:25],
+    }
 
 
 def apply_decision_table(
@@ -382,6 +613,15 @@ def apply_decision_table(
     Apply DESIGN.md §6.5.1 (pooling) and §6.6 (decision table) to set `verification_status`,
     `manual_checks`, `manual_instructions`, `manual_priority`, and `wave`.
     """
+    def _assign_wave() -> None:
+        assign_dup_risk_and_wave(
+            target,
+            session=session,
+            fetch=fetch,
+            rule_result=rule_result,
+            latest_clf=latest_clf,
+        )
+
     def _send_manual(checks: list[str]) -> Target:
         uniq = list(dict.fromkeys(checks))
         target.verification_status = "needs_manual"
@@ -397,7 +637,7 @@ def apply_decision_table(
             profile_diff=profile_diff,
         )
         target.manual_priority = compute_manual_priority(session, target, uniq)
-        assign_dup_risk_and_wave(target)
+        _assign_wave()
         session.flush()
         return target
 
@@ -463,7 +703,7 @@ def apply_decision_table(
         target.category = "gambling"
         target.verification_status = "auto_valid"
         target.manual_checks = []
-        assign_dup_risk_and_wave(target)
+        _assign_wave()
         session.flush()
         return target
 
@@ -513,7 +753,7 @@ def apply_decision_table(
         if latest_clf is not None and clf_in_scope and clf_cat in ("compromised_site", "gambling") and clf_conf >= 0.80:
             target.verification_status = "auto_valid"
             target.manual_checks = []
-            assign_dup_risk_and_wave(target)
+            _assign_wave()
             session.flush()
             return target
         return _send_manual(["CONFLICT"])
@@ -532,7 +772,7 @@ def apply_decision_table(
         target.category = "gambling"
         target.verification_status = "auto_valid"
         target.manual_checks = []
-        assign_dup_risk_and_wave(target)
+        _assign_wave()
         session.flush()
         return target
 
@@ -543,7 +783,7 @@ def apply_decision_table(
         target.category = "phishing"
         target.verification_status = "auto_valid"
         target.manual_checks = []
-        assign_dup_risk_and_wave(target)
+        _assign_wave()
         session.flush()
         return target
 

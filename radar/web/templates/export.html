@@ -39,6 +39,22 @@
     </div>
     <textarea id="bulkBox{{ loop.index }}" rows="{{ [batch|length, 8]|min }}" readonly>{% for t in batch %}{{ t.submit_url }}{% if not loop.last %}
 {% endif %}{% endfor %}</textarea>
+    <details style="margin-top: 8px;">
+      <summary class="muted" style="cursor: pointer;">Inspect URLs &amp; Notes ({{ batch|length }})</summary>
+      <table style="margin-top: 6px;">
+        <thead><tr><th>URL</th><th>Category</th><th>Wave</th><th>140-char Note / Summary</th></tr></thead>
+        <tbody>
+          {% for t in batch %}
+          <tr>
+            <td class="mono"><a href="/targets/{{ t.id }}">{{ t.submit_url }}</a></td>
+            <td>{{ t.category or '-' }}</td>
+            <td>W{{ t.wave or '-' }}</td>
+            <td class="muted">{{ t.submission_note or t.evidence_summary or '(no note)' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
   </div>
   {% else %}
     <p class="muted">No bulk-ready targets in this wave yet.</p>

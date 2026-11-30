@@ -53,7 +53,7 @@ def get_exportable_targets(
     valid: list[Target] = []
     for t in candidates:
         if t.wave is None:
-            assign_dup_risk_and_wave(t)
+            assign_dup_risk_and_wave(t, session=session)
         if t.wave not in allowed_waves:
             continue
         ok, _errs = validate_submission_url(t.submit_url)

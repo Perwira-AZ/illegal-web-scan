@@ -165,3 +165,63 @@ def test_adult_and_piracy_wave4_export_separation(tmp_path):
     assert "https://slot-core88.xyz" in r_all.text
     assert "https://lk21-mirror.xyz" in r_all.text
     assert "https://bokep-stream.xyz" in r_all.text
+
+
+def test_review_queue_priority_sort_and_pagination(tmp_path):
+    from radar.db.models import Target
+    from radar.db.session import get_session
+
+    db_url = f"sqlite:///{tmp_path / 'review_sort_page.db'}"
+    app = create_app(database_url=db_url)
+    client = TestClient(app)
+
+    # Insert 15 needs_manual targets with distinct priorities (10..150) and rule scores
+    for i in range(1, 16):
+        r = client.post(
+            "/api/internal/sighting",
+            json={"raw_url": f"https://manual-item-{i:02d}.xyz", "collector": "brave"},
+        )
+        tid = r.json()["target_id"]
+        with get_session(db_url) as s:
+            t = s.get(Target, tid)
+            t.verification_status = "needs_manual"
+            t.manual_priority = i * 5
+            t.rule_score = 16 - i
+            t.manual_checks = ["AMBIGUOUS_CONTENT"]
+
+    # Default sort (prio_desc), page 1 with per_page=10 -> items 15 down to 06
+    r1 = client.get("/review?status=needs_manual&per_page=10&page=1")
+    assert r1.status_code == 200
+    assert "Showing <strong>1–10</strong> of <strong>15</strong>" in r1.text
+    assert "https://manual-item-15.xyz" in r1.text
+    assert "https://manual-item-06.xyz" in r1.text
+    assert "https://manual-item-05.xyz" not in r1.text
+    assert r1.text.index("manual-item-15.xyz") < r1.text.index("manual-item-06.xyz")
+
+    # Page 2 -> items 05 down to 01
+    r2 = client.get("/review?status=needs_manual&per_page=10&page=2")
+    assert r2.status_code == 200
+    assert "Showing <strong>11–15</strong> of <strong>15</strong>" in r2.text
+    assert "https://manual-item-05.xyz" in r2.text
+    assert "https://manual-item-01.xyz" in r2.text
+    assert "https://manual-item-15.xyz" not in r2.text
+
+    # Sort by priority ascending (prio_asc) -> items 01..10 on page 1
+    r_asc = client.get("/review?status=needs_manual&sort=prio_asc&per_page=10&page=1")
+    assert r_asc.status_code == 200
+    assert "https://manual-item-01.xyz" in r_asc.text
+    assert "https://manual-item-10.xyz" in r_asc.text
+    assert "https://manual-item-11.xyz" not in r_asc.text
+    assert r_asc.text.index("manual-item-01.xyz") < r_asc.text.index("manual-item-10.xyz")
+    assert "sort=prio_asc" in r_asc.text  # preserved in pagination links
+
+    # Sort by rule_score descending -> item 01 has highest rule_score (15)
+    r_score = client.get("/review?status=needs_manual&sort=score_desc&per_page=10&page=1")
+    assert r_score.status_code == 200
+    assert r_score.text.index("manual-item-01.xyz") < r_score.text.index("manual-item-02.xyz")
+
+    # Out-of-range page clamps gracefully to last page (page 2)
+    r_clamp = client.get("/review?status=needs_manual&per_page=10&page=99")
+    assert r_clamp.status_code == 200
+    assert "(page 2 / 2)" in r_clamp.text
+    assert "https://manual-item-01.xyz" in r_clamp.text

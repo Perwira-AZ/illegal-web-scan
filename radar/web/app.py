@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request
 from fastapi.responses import (
@@ -435,6 +436,15 @@ def create_app(database_url: str | None = None) -> FastAPI:
         return RedirectResponse("/pool", status_code=303)
 
     # --- Manual Review Queue & Target Detail (§7.3) ---
+    _REVIEW_SORTS = {
+        "prio_desc": (Target.manual_priority.desc(), Target.rule_score.desc(), Target.id.asc()),
+        "prio_asc": (Target.manual_priority.asc(), Target.rule_score.asc(), Target.id.asc()),
+        "score_desc": (Target.rule_score.desc(), Target.manual_priority.desc(), Target.id.asc()),
+        "score_asc": (Target.rule_score.asc(), Target.manual_priority.asc(), Target.id.asc()),
+        "newest": (Target.id.desc(),),
+        "oldest": (Target.id.asc(),),
+    }
+
     @app.get("/review", response_class=HTMLResponse)
     def review_queue(
         request: Request,
@@ -443,8 +453,14 @@ def create_app(database_url: str | None = None) -> FastAPI:
         category: str = Query(""),
         source: str = Query(""),
         cluster_id: str = Query(""),
+        sort: str = Query("prio_desc"),
+        page: int = Query(1, ge=1),
+        per_page: int = Query(50, ge=10, le=200),
         db: Session = Depends(get_db),
     ):
+        if sort not in _REVIEW_SORTS:
+            sort = "prio_desc"
+
         stmt = select(Target)
         if status and status != "all":
             stmt = stmt.where(Target.verification_status == status)
@@ -454,10 +470,39 @@ def create_app(database_url: str | None = None) -> FastAPI:
             stmt = stmt.where(Target.first_source == source)
         if cluster_id.isdigit():
             stmt = stmt.where(Target.cluster_id == int(cluster_id))
-        stmt = stmt.order_by(Target.manual_priority.desc(), Target.rule_score.desc(), Target.id.asc())
+        stmt = stmt.order_by(*_REVIEW_SORTS[sort])
         targets = db.execute(stmt).scalars().all()
         if check:
             targets = [t for t in targets if check in (t.manual_checks or [])]
+
+        total_count = len(targets)
+        total_pages = max(1, (total_count + per_page - 1) // per_page)
+        current_page = min(page, total_pages)
+        start_idx = (current_page - 1) * per_page
+        page_targets = targets[start_idx : start_idx + per_page]
+        showing_start = start_idx + 1 if total_count else 0
+        showing_end = min(start_idx + per_page, total_count)
+
+        # Windowed page numbers around current_page (max 7 buttons)
+        win_start = max(1, current_page - 3)
+        win_end = min(total_pages, win_start + 6)
+        win_start = max(1, win_end - 6)
+        page_numbers = list(range(win_start, win_end + 1))
+
+        def review_url(**overrides: Any) -> str:
+            params: dict[str, Any] = {
+                "status": status,
+                "check": check,
+                "category": category,
+                "source": source,
+                "cluster_id": cluster_id,
+                "sort": sort,
+                "per_page": per_page,
+                "page": current_page,
+            }
+            params.update(overrides)
+            cleaned = {k: v for k, v in params.items() if v not in ("", None)}
+            return "/review?" + urlencode(cleaned)
 
         check_types = db.execute(select(ManualCheckType).order_by(ManualCheckType.code.asc())).scalars().all()
         return templates.TemplateResponse(
@@ -466,13 +511,22 @@ def create_app(database_url: str | None = None) -> FastAPI:
             {
                 "active": "review",
                 "badges": _nav_badges(db),
-                "targets": targets[:200],
+                "targets": page_targets,
                 "check_types": check_types,
                 "status_filter": status,
                 "check_filter": check,
                 "category_filter": category,
                 "source_filter": source,
                 "cluster_filter": cluster_id,
+                "sort_filter": sort,
+                "page": current_page,
+                "per_page": per_page,
+                "total_count": total_count,
+                "total_pages": total_pages,
+                "showing_start": showing_start,
+                "showing_end": showing_end,
+                "page_numbers": page_numbers,
+                "review_url": review_url,
             },
         )
 

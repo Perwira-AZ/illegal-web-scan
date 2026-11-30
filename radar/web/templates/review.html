@@ -5,6 +5,8 @@
 
 <div class="card">
   <form method="get" action="/review" class="row">
+    {% if source_filter %}<input type="hidden" name="source" value="{{ source_filter }}">{% endif %}
+    {% if cluster_filter %}<input type="hidden" name="cluster_id" value="{{ cluster_filter }}">{% endif %}
     <label>Status:
       <select name="status">
         {% for st in ['needs_manual', 'all', 'auto_valid', 'manual_valid', 'awaiting_second_look', 'on_hold', 'new', 'pending_recheck', 'auto_rejected', 'manual_rejected', 'dead'] %}
@@ -28,14 +30,75 @@
         {% endfor %}
       </select>
     </label>
+    <label>Sort:
+      <select name="sort">
+        <option value="prio_desc" {{ 'selected' if sort_filter == 'prio_desc' else '' }}>Priority (High → Low)</option>
+        <option value="prio_asc" {{ 'selected' if sort_filter == 'prio_asc' else '' }}>Priority (Low → High)</option>
+        <option value="score_desc" {{ 'selected' if sort_filter == 'score_desc' else '' }}>Rule Score (High → Low)</option>
+        <option value="score_asc" {{ 'selected' if sort_filter == 'score_asc' else '' }}>Rule Score (Low → High)</option>
+        <option value="newest" {{ 'selected' if sort_filter == 'newest' else '' }}>Newest first</option>
+        <option value="oldest" {{ 'selected' if sort_filter == 'oldest' else '' }}>Oldest first</option>
+      </select>
+    </label>
+    <label>Per page:
+      <select name="per_page">
+        {% for n in [25, 50, 100, 200] %}
+        <option value="{{ n }}" {{ 'selected' if per_page == n else '' }}>{{ n }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <button type="submit" class="btn-primary">Filter</button>
+    {% if cluster_filter or source_filter %}
+    <a class="btn" href="{{ review_url(cluster_id='', source='', page=1) }}">Clear extra filters</a>
+    {% endif %}
   </form>
 </div>
 
 <div class="card">
+  <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+    <div class="muted">
+      Showing <strong>{{ showing_start }}–{{ showing_end }}</strong> of <strong>{{ total_count }}</strong> target{{ '' if total_count == 1 else 's' }}
+      (page {{ page }} / {{ total_pages }})
+    </div>
+    {% if total_pages > 1 %}
+    <div class="row" style="gap: 6px;">
+      {% if page > 1 %}
+        <a class="btn" href="{{ review_url(page=1) }}">« First</a>
+        <a class="btn" href="{{ review_url(page=page - 1) }}">‹ Prev</a>
+      {% endif %}
+      {% for p in page_numbers %}
+        {% if p == page %}
+          <span class="btn btn-primary">{{ p }}</span>
+        {% else %}
+          <a class="btn" href="{{ review_url(page=p) }}">{{ p }}</a>
+        {% endif %}
+      {% endfor %}
+      {% if page < total_pages %}
+        <a class="btn" href="{{ review_url(page=page + 1) }}">Next ›</a>
+        <a class="btn" href="{{ review_url(page=total_pages) }}">Last »</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
   <table>
     <thead>
-      <tr><th>Prio</th><th>Target URL</th><th>Category</th><th>Rule / LLM</th><th>Manual Checks</th><th>Status</th></tr>
+      <tr>
+        <th>
+          <a href="{{ review_url(sort='prio_asc' if sort_filter == 'prio_desc' else 'prio_desc', page=1) }}" style="color: inherit;">
+            Prio {% if sort_filter == 'prio_desc' %}▼{% elif sort_filter == 'prio_asc' %}▲{% else %}↕{% endif %}
+          </a>
+        </th>
+        <th>Target URL</th>
+        <th>Category</th>
+        <th>
+          <a href="{{ review_url(sort='score_asc' if sort_filter == 'score_desc' else 'score_desc', page=1) }}" style="color: inherit;">
+            Rule / LLM {% if sort_filter == 'score_desc' %}▼{% elif sort_filter == 'score_asc' %}▲{% else %}↕{% endif %}
+          </a>
+        </th>
+        <th>Manual Checks</th>
+        <th>Status</th>
+      </tr>
     </thead>
     <tbody>
       {% for t in targets %}
@@ -62,5 +125,25 @@
       {% endfor %}
     </tbody>
   </table>
+
+  {% if total_pages > 1 %}
+  <div class="row" style="justify-content: flex-end; margin-top: 12px; gap: 6px;">
+    {% if page > 1 %}
+      <a class="btn" href="{{ review_url(page=1) }}">« First</a>
+      <a class="btn" href="{{ review_url(page=page - 1) }}">‹ Prev</a>
+    {% endif %}
+    {% for p in page_numbers %}
+      {% if p == page %}
+        <span class="btn btn-primary">{{ p }}</span>
+      {% else %}
+        <a class="btn" href="{{ review_url(page=p) }}">{{ p }}</a>
+      {% endif %}
+    {% endfor %}
+    {% if page < total_pages %}
+      <a class="btn" href="{{ review_url(page=page + 1) }}">Next ›</a>
+      <a class="btn" href="{{ review_url(page=total_pages) }}">Last »</a>
+    {% endif %}
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

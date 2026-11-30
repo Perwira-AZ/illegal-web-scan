@@ -11,7 +11,13 @@ from dataclasses import dataclass
 from datetime import date
 from urllib.parse import unquote, urlsplit
 
-from radar.core.normalize import INSTITUTIONAL_ID_SUFFIXES, NormalizedURL, normalize_text
+from radar.core.normalize import (
+    HUB_DOMAINS,
+    HUB_VENDOR_SUBDOMAINS,
+    INSTITUTIONAL_ID_SUFFIXES,
+    NormalizedURL,
+    normalize_text,
+)
 
 # Patterns that must NEVER be fetched or opened (webshells, admin panels, dumps, binaries)
 _SENSITIVE_PATH_RE = re.compile(
@@ -127,6 +133,16 @@ def evaluate_safety_gate(
             do_not_submit=True,
             reason="institutional root domain without injected path",
         )
+
+    # 6. Bio-link hub vendor corporate pages (e.g. blog.s.id, help.linktr.ee, bare s.id root)
+    if norm.registered_domain in HUB_DOMAINS:
+        if norm.subdomain in HUB_VENDOR_SUBDOMAINS or (not norm.subdomain and not path):
+            return SafetyVerdict(
+                allow_ingest=False,
+                do_not_fetch=True,
+                do_not_submit=True,
+                reason=f"hub vendor corporate/root page ({norm.host})",
+            )
 
     return SafetyVerdict(allow_ingest=True, do_not_fetch=False, do_not_submit=False)
 

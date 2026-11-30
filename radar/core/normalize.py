@@ -27,6 +27,32 @@ HUB_DOMAINS = {
     "beacons.ai",
 }
 
+HUB_VENDOR_SUBDOMAINS = {
+    "blog",
+    "help",
+    "docs",
+    "support",
+    "status",
+    "community",
+    "about",
+    "api",
+    "cdn",
+    "assets",
+    "static",
+    "login",
+    "auth",
+    "app",
+    "dashboard",
+    "home",
+    "admin",
+    "mail",
+    "news",
+    "press",
+    "careers",
+    "developer",
+    "developers",
+}
+
 PLATFORM_SUFFIXES = {
     "pages.dev",
     "workers.dev",
@@ -188,7 +214,9 @@ def _detect_target_type(
 ) -> tuple[str, str | None]:
     platforms = platform_suffixes or PLATFORM_SUFFIXES
 
-    if host in HUB_DOMAINS or registered_domain in HUB_DOMAINS:
+    if host in HUB_DOMAINS or (
+        registered_domain in HUB_DOMAINS and subdomain not in HUB_VENDOR_SUBDOMAINS
+    ):
         hub = host if host in HUB_DOMAINS else registered_domain
         return ("hub_page", hub)
 

@@ -195,7 +195,8 @@ def ingest_sighting(
             priority=priority + 10,
             dedupe_key=("target_id", target.id),
         )
-        if target.target_type == "hub_page":
+        # Never recurse hub_expand -> hub_expand (prevents hub vendor crawl bombs like blog.s.id)
+        if target.target_type == "hub_page" and collector != "hub_expand":
             enqueue_job(
                 session,
                 "hub_expand",

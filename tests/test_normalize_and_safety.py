@@ -109,3 +109,45 @@ def test_safety_gate_blocks_webshells_dumps_and_legit_roots():
     # Bare institutional root without path excluded
     inst_root = evaluate_safety_gate(normalize_url("https://univ.ac.id/"))
     assert inst_root.allow_ingest is False
+
+
+def test_hub_expand_blocks_vendor_subdomains_and_recursion(db_session):
+    from sqlalchemy import select
+
+    from radar.collectors.hubs import extract_hub_outbound_urls
+    from radar.core.intake import ingest_sighting
+    from radar.db.models import Job
+
+    # Vendor corporate subdomains & bare hub root are excluded at Stage 0
+    for vendor_url in (
+        "https://blog.s.id/pl/post/2024/06/27/what-is-meant-by-s-id-user-community-4ea0t1q6t",
+        "https://help.linktr.ee/en/articles/123",
+        "https://s.id/",
+    ):
+        res = ingest_sighting(db_session, vendor_url, collector="hub_expand")
+        assert res.status == "skipped_excluded"
+
+    # Real user hub profile is allowed as hub_page
+    user_hub = ingest_sighting(db_session, "https://s.id/slotgacor88", collector="brave")
+    assert user_hub.status == "created"
+    hub_jobs = db_session.execute(select(Job).where(Job.type == "hub_expand")).scalars().all()
+    assert len(hub_jobs) == 1
+
+    # A hub link discovered BY hub_expand must NOT enqueue recursive hub_expand jobs
+    nested_hub = ingest_sighting(db_session, "https://linktr.ee/nested-slot88", collector="hub_expand")
+    assert nested_hub.status == "created"
+    hub_jobs_after = db_session.execute(select(Job).where(Job.type == "hub_expand")).scalars().all()
+    assert len(hub_jobs_after) == 1  # no recursive hub_expand!
+
+    # extract_hub_outbound_urls skips s.id / blog.s.id / other hubs / static assets with query
+    html = """
+    <html><body>
+      <a href="https://blog.s.id/jv/post/2024/06/27/foo">Blog</a>
+      <a href="https://s.id/other-profile">Other s.id</a>
+      <a href="https://linktr.ee/other">Linktree</a>
+      <a href="https://cdn.example.com/app.js?v=123">Asset</a>
+      <a href="https://slotgacor88-real.xyz/daftar">Daftar Slot</a>
+    </body></html>
+    """
+    links = extract_hub_outbound_urls(html, "https://s.id/slotgacor88")
+    assert links == ["https://slotgacor88-real.xyz/daftar"]

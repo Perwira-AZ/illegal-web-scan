@@ -105,6 +105,44 @@ async def test_serpapi_collector_ingests_and_enforces_quota(db_session, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_serpapi_zero_results_error_continues_to_next_dork(db_session, monkeypatch):
+    monkeypatch.setenv("RADAR_SERPAPI_API_KEY", "test-serp-key")
+    monkeypatch.setenv("RADAR_SERPAPI_MONTHLY_LIMIT", "10")
+    get_settings.cache_clear()
+
+    call_num = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal call_num
+        call_num += 1
+        if call_num == 1:
+            return httpx.Response(
+                200, json={"error": "Google hasn't returned any results for this query."}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "organic_results": [
+                    {
+                        "position": 1,
+                        "title": "Toto 4D Resmi",
+                        "link": "https://serp-second-dork.xyz/daftar",
+                        "snippet": "Slot gacor",
+                    }
+                ]
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        summary = await run_serpapi_collector(db_session, max_queries=2, http_client=client)
+
+    assert summary.error is None
+    assert summary.queries_executed == 2
+    assert summary.new_targets == 1
+    assert db_session.execute(select(Target).where(Target.host == "serp-second-dork.xyz")).scalar_one() is not None
+
+
+@pytest.mark.asyncio
 async def test_fofa_collector_ingests_filters_ips_and_expands_favicon_pivots(db_session, monkeypatch):
     res_unconf = await run_fofa_collector(db_session, max_queries=2)
     assert res_unconf.error and "RADAR_FOFA_KEY" in res_unconf.error

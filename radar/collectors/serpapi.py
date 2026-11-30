@@ -112,12 +112,25 @@ async def run_serpapi_collector(
                 raise RuntimeError(f"SerpApi HTTP {resp.status_code}: {resp.text[:300]}")
 
             payload = resp.json()
-            if payload.get("error"):
-                err_msg = str(payload["error"])
-                if "run out" in err_msg.lower() or "quota" in err_msg.lower() or "limit" in err_msg.lower():
+            err_msg = str(payload.get("error") or "")
+            if err_msg:
+                low_err = err_msg.lower()
+                if "run out" in low_err or "quota" in low_err or "limit" in low_err:
                     summary.skipped_quota = True
                     summary.error = f"SerpApi: {err_msg}"
                     break
+                if "hasn't returned any results" in low_err or "no results" in low_err:
+                    # Normal 0-result dork: count the query and continue to the next dork
+                    record_api_quota(
+                        session,
+                        "serpapi",
+                        monthly_limit=settings.serpapi_monthly_limit,
+                        units=1,
+                    )
+                    summary.queries_executed += 1
+                    dork.queries_run += 1
+                    dork.last_run_at = utcnow()
+                    continue
                 raise RuntimeError(f"SerpApi error: {err_msg}")
 
             record_api_quota(

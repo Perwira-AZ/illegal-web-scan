@@ -105,6 +105,8 @@ Then open **http://127.0.0.1:8080** in your browser.
 - Note: *"Jobs queued"* under the Manual Review card is the background worker queue (`enrich` / `verify` / `classify`) — it is **not** waiting on you. The big number above it (`needs_manual`) is what needs human review.
 
 #### 2. Manual Review Queue (`/review` → `/targets/{id}`)
+*(Detailed Indonesian walkthrough for `/targets/{id}`, including hidden HTML / SEO poisoning / cloaking examples: [PANDUAN-REVIEW-TARGET.md](PANDUAN-REVIEW-TARGET.md).)*
+
 Every target in `/review` has one or more **check codes** (`CLOAKING`, `BOT_CHALLENGE`, `GEO_OR_ISP_BLOCK`, `LICENSE_OJK_LENDING`, `LICENSE_INVESTMENT`, `BRAND_IMPERSONATION`, `SCAM_PATTERN`, `AMBIGUOUS_CONTENT`, `CONFLICT`, `LOW_CONFIDENCE`, `SENSITIVE_DO_NOT_OPEN`, etc.) and pre-generated **step-by-step instructions**.
 
 How to verify a target:

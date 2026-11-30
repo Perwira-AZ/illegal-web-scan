@@ -1,6 +1,6 @@
 # Radar: design for automated discovery and verification of illegal websites
 
-> **Status:** design draft, 28 Nov 2026. Nothing is implemented yet.
+> **Status:** original pre-implementation design spec (28 Nov 2026). For the **current implemented architecture, codebase map, and operator guide**, start with [ONBOARDING.md](ONBOARDING.md).
 > **Purpose:** find, verify and prepare submissions for the IMPHNEN *Hackathon Berantas Web Ilegal di Indo*. Submissions run **Sat 5 Dec 00:00 to Sun 6 Dec 00:00 WIB**, and judging runs until 14 Dec.
 > "Radar" is a working name.
 

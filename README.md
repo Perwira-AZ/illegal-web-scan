@@ -2,7 +2,7 @@
 
 # Radar (`illegal-web`)
 
-Passive discovery, verification, and submission preparation tool for the **IMPHNEN Hackathon Berantas Web Ilegal di Indo** (5 Dec 2026). Full architecture and budget cap details live in [docs/DESIGN.md](docs/DESIGN.md).
+Passive discovery, verification, and submission preparation tool for the **IMPHNEN Hackathon Berantas Web Ilegal di Indo** (5 Dec 2026). New contributors and operators should start with [docs/ONBOARDING.md](docs/ONBOARDING.md); original architecture and rule-weight background live in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Key Guarantees
 - **Hard Rp 500,000 budget cap** enforced in code per provider (`gcp_vm`, `brave`, `gemini_first`, `gemini_second`, `reserve`) with 50%/80% warnings and automatic pause at 100%.

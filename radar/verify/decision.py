@@ -280,12 +280,19 @@ def record_manual_decision(
         target.review_notes = notes
     if judge_visible is not None:
         target.judge_visible = judge_visible
+        if judge_visible is True:
+            # Reviewer explicitly confirmed direct visibility: clear automated cloaking flag
+            target.cloaking_detected = False
     if submission_note is not None:
         target.submission_note = submission_note.strip()[:140] or None
     if category:
         target.category = category
 
-    assign_dup_risk_and_wave(target, session=session)
+    assign_dup_risk_and_wave(
+        target,
+        session=session,
+        force_visible=(judge_visible is True),
+    )
 
     session.add(
         Review(
@@ -429,13 +436,19 @@ def _visibility_matters(target: Target) -> bool:
     )
 
 
-def plan_wave(target: Target, visibility: VisibilityVerdict | None = None) -> WavePlan:
+def plan_wave(
+    target: Target,
+    visibility: VisibilityVerdict | None = None,
+    *,
+    force_visible: bool = False,
+) -> WavePlan:
     """Compute `dup_risk`, `priority` and submission `wave` per DESIGN.md §9.
 
     Wave 3 (single entry with a note) is for pages a judge can't confirm at a glance: cloaked
     pages, hubs, redirectors, and pages whose illegal content is only in hidden HTML. A page
     that visibly shows illegal content goes to the bulk waves even if it is a compromised site
-    or also carries hidden SEO spam.
+    or also carries hidden SEO spam. When `force_visible=True` (human reviewer explicitly marked
+    `judge_visible=True`), single-entry Wave 3 heuristics are bypassed so it moves to bulk Wave 1/2.
     """
     dup_risk = _dup_risk(target)
     if target.do_not_submit or target.verification_status in HOLD_STATUSES:
@@ -446,11 +459,12 @@ def plan_wave(target: Target, visibility: VisibilityVerdict | None = None) -> Wa
         return WavePlan(dup_risk, 5, Decimal("20"), "hold: already on TrustPositif")
     if target.category in ADULT_PIRACY_CATEGORIES:
         return WavePlan(dup_risk, 4, Decimal("60"), "adult/piracy wave")
-    single = _single_entry_reason(target)
-    if single:
-        return WavePlan(dup_risk, 3, Decimal("70"), single)
-    if visibility is not None and visibility.hidden_only and target.category in HIDDEN_CHECK_CATEGORIES:
-        return WavePlan(dup_risk, 3, Decimal("70"), f"hidden-only: {visibility.reason}", True)
+    if not force_visible:
+        single = _single_entry_reason(target)
+        if single:
+            return WavePlan(dup_risk, 3, Decimal("70"), single)
+        if visibility is not None and visibility.hidden_only and target.category in HIDDEN_CHECK_CATEGORIES:
+            return WavePlan(dup_risk, 3, Decimal("70"), f"hidden-only: {visibility.reason}", True)
     if dup_risk == "high":
         return WavePlan(dup_risk, 1, Decimal("95"), "high duplicate risk")
     return WavePlan(dup_risk, 2, Decimal("85"), f"{dup_risk} duplicate risk")
@@ -544,15 +558,23 @@ def assign_dup_risk_and_wave(
     *,
     session: Session | None = None,
     visibility: VisibilityVerdict | None = None,
+    force_visible: bool = False,
 ) -> WavePlan:
     """Assign `dup_risk`, `priority`, `wave` and the submission note per DESIGN.md §9.
 
     With a session, valid targets get the hidden-content check (`radar.verify.visibility`) so a
-    page whose illegal content is only in hidden HTML goes to Wave 3 with a note.
+    page whose illegal content is only in hidden HTML goes to Wave 3 with a note, unless
+    `force_visible=True` (explicit reviewer override).
     """
-    if visibility is None and session is not None and target.id is not None and _visibility_matters(target):
+    if (
+        not force_visible
+        and visibility is None
+        and session is not None
+        and target.id is not None
+        and _visibility_matters(target)
+    ):
         visibility = assess_target_visibility(session, target)
-    plan = plan_wave(target, visibility)
+    plan = plan_wave(target, visibility, force_visible=force_visible)
     target.dup_risk = plan.dup_risk
     target.wave = plan.wave
     target.priority = plan.priority

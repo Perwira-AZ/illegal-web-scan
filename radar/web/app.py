@@ -449,22 +449,18 @@ def create_app(database_url: str | None = None) -> FastAPI:
         "oldest": (Target.id.asc(),),
     }
 
-    @app.get("/review", response_class=HTMLResponse)
-    def review_queue(
-        request: Request,
-        status: str = Query("needs_manual"),
-        check: str = Query(""),
-        category: str = Query(""),
-        source: str = Query(""),
-        cluster_id: str = Query(""),
-        sort: str = Query("prio_desc"),
-        page: int = Query(1, ge=1),
-        per_page: int = Query(50, ge=10, le=200),
-        db: Session = Depends(get_db),
-    ):
-        if sort not in _REVIEW_SORTS:
-            sort = "prio_desc"
-
+    def _query_review_targets(
+        db: Session,
+        *,
+        status: str = "needs_manual",
+        check: str = "",
+        category: str = "",
+        source: str = "",
+        cluster_id: str = "",
+        wave: str = "",
+        sort: str = "prio_desc",
+    ) -> list[Target]:
+        sort_key = sort if sort in _REVIEW_SORTS else "prio_desc"
         stmt = select(Target)
         if status and status != "all":
             stmt = stmt.where(Target.verification_status == status)
@@ -474,10 +470,78 @@ def create_app(database_url: str | None = None) -> FastAPI:
             stmt = stmt.where(Target.first_source == source)
         if cluster_id.isdigit():
             stmt = stmt.where(Target.cluster_id == int(cluster_id))
-        stmt = stmt.order_by(*_REVIEW_SORTS[sort])
+        if wave.isdigit():
+            stmt = stmt.where(Target.wave == int(wave))
+        stmt = stmt.order_by(*_REVIEW_SORTS[sort_key])
         targets = db.execute(stmt).scalars().all()
         if check:
             targets = [t for t in targets if check in (t.manual_checks or [])]
+        return targets
+
+    def _build_queue_qs(
+        *,
+        status: str = "needs_manual",
+        check: str = "",
+        category: str = "",
+        source: str = "",
+        cluster_id: str = "",
+        wave: str = "",
+        sort: str = "prio_desc",
+        per_page: int = 50,
+    ) -> str:
+        params: dict[str, Any] = {
+            "status": status,
+            "check": check,
+            "category": category,
+            "source": source,
+            "cluster_id": cluster_id,
+            "wave": wave,
+            "sort": sort if sort in _REVIEW_SORTS else "prio_desc",
+            "per_page": per_page,
+        }
+        cleaned = {k: v for k, v in params.items() if v not in ("", None)}
+        return "?" + urlencode(cleaned) if cleaned else ""
+
+    def _pick_next_target_id(queue: list[Target], current_id: int) -> int | None:
+        if not queue:
+            return None
+        ids = [t.id for t in queue]
+        if current_id in ids:
+            idx = ids.index(current_id)
+            if idx + 1 < len(ids):
+                return ids[idx + 1]
+            if len(ids) > 1:
+                return ids[0]
+            return None
+        return ids[0]
+
+    @app.get("/review", response_class=HTMLResponse)
+    def review_queue(
+        request: Request,
+        status: str = Query("needs_manual"),
+        check: str = Query(""),
+        category: str = Query(""),
+        source: str = Query(""),
+        cluster_id: str = Query(""),
+        wave: str = Query(""),
+        sort: str = Query("prio_desc"),
+        page: int = Query(1, ge=1),
+        per_page: int = Query(50, ge=10, le=200),
+        db: Session = Depends(get_db),
+    ):
+        if sort not in _REVIEW_SORTS:
+            sort = "prio_desc"
+
+        targets = _query_review_targets(
+            db,
+            status=status,
+            check=check,
+            category=category,
+            source=source,
+            cluster_id=cluster_id,
+            wave=wave,
+            sort=sort,
+        )
 
         total_count = len(targets)
         total_pages = max(1, (total_count + per_page - 1) // per_page)
@@ -500,6 +564,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "category": category,
                 "source": source,
                 "cluster_id": cluster_id,
+                "wave": wave,
                 "sort": sort,
                 "per_page": per_page,
                 "page": current_page,
@@ -507,6 +572,17 @@ def create_app(database_url: str | None = None) -> FastAPI:
             params.update(overrides)
             cleaned = {k: v for k, v in params.items() if v not in ("", None)}
             return "/review?" + urlencode(cleaned)
+
+        target_qs = _build_queue_qs(
+            status=status,
+            check=check,
+            category=category,
+            source=source,
+            cluster_id=cluster_id,
+            wave=wave,
+            sort=sort,
+            per_page=per_page,
+        )
 
         check_types = db.execute(select(ManualCheckType).order_by(ManualCheckType.code.asc())).scalars().all()
         return templates.TemplateResponse(
@@ -522,6 +598,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "category_filter": category,
                 "source_filter": source,
                 "cluster_filter": cluster_id,
+                "wave_filter": wave,
                 "sort_filter": sort,
                 "page": current_page,
                 "per_page": per_page,
@@ -531,11 +608,26 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "showing_end": showing_end,
                 "page_numbers": page_numbers,
                 "review_url": review_url,
+                "target_qs": target_qs,
             },
         )
 
     @app.get("/targets/{target_id}", response_class=HTMLResponse)
-    def target_detail(request: Request, target_id: int, db: Session = Depends(get_db)):
+    def target_detail(
+        request: Request,
+        target_id: int,
+        status: str = Query("needs_manual"),
+        check: str = Query(""),
+        category: str = Query(""),
+        source: str = Query(""),
+        cluster_id: str = Query(""),
+        wave: str = Query(""),
+        sort: str = Query("prio_desc"),
+        per_page: int = Query(50, ge=10, le=200),
+        db: Session = Depends(get_db),
+    ):
+        if sort not in _REVIEW_SORTS:
+            sort = "prio_desc"
         target = db.get(Target, target_id)
         if target is None:
             raise HTTPException(404, "Target not found")
@@ -580,17 +672,37 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 portal_links.extend(mct.portal_links)
 
         cluster = db.get(Cluster, target.cluster_id) if target.cluster_id else None
-        # Next manual item for smooth keyboard workflow
-        next_target = (
-            db.execute(
-                select(Target)
-                .where(Target.verification_status == "needs_manual", Target.id != target.id)
-                .order_by(Target.manual_priority.desc(), Target.id.asc())
-                .limit(1)
-            )
-            .scalars()
-            .first()
+        queue = _query_review_targets(
+            db,
+            status=status,
+            check=check,
+            category=category,
+            source=source,
+            cluster_id=cluster_id,
+            wave=wave,
+            sort=sort,
         )
+        next_target_id = _pick_next_target_id(queue, target.id)
+        queue_qs = _build_queue_qs(
+            status=status,
+            check=check,
+            category=category,
+            source=source,
+            cluster_id=cluster_id,
+            wave=wave,
+            sort=sort,
+            per_page=per_page,
+        )
+        queue_filters = {
+            "status": status,
+            "check": check,
+            "category": category,
+            "source": source,
+            "cluster_id": cluster_id,
+            "wave": wave,
+            "sort": sort,
+            "per_page": per_page,
+        }
 
         return templates.TemplateResponse(
             request,
@@ -606,7 +718,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "reviews": reviews,
                 "portal_links": portal_links,
                 "cluster": cluster,
-                "next_target_id": next_target.id if next_target else None,
+                "next_target_id": next_target_id,
+                "queue_qs": queue_qs,
+                "queue_filters": queue_filters,
             },
         )
 
@@ -619,6 +733,14 @@ def create_app(database_url: str | None = None) -> FastAPI:
         category: str = Form(""),
         judge_visible: str = Form(""),
         next_id: str = Form(""),
+        q_status: str = Form("needs_manual"),
+        q_check: str = Form(""),
+        q_category: str = Form(""),
+        q_source: str = Form(""),
+        q_cluster_id: str = Form(""),
+        q_wave: str = Form(""),
+        q_sort: str = Form("prio_desc"),
+        q_per_page: int = Form(50),
         db: Session = Depends(get_db),
     ):
         target = db.get(Target, target_id)
@@ -640,9 +762,38 @@ def create_app(database_url: str | None = None) -> FastAPI:
             submission_note=submission_note,
             category=category or None,
         )
-        if next_id.isdigit():
-            return RedirectResponse(f"/targets/{next_id}", status_code=303)
-        return RedirectResponse(f"/targets/{target_id}", status_code=303)
+
+        # Keep the active filter/sort queue when advancing to the next target
+        queue_qs = _build_queue_qs(
+            status=q_status,
+            check=q_check,
+            category=q_category,
+            source=q_source,
+            cluster_id=q_cluster_id,
+            wave=q_wave,
+            sort=q_sort,
+            per_page=q_per_page,
+        )
+        remaining = _query_review_targets(
+            db,
+            status=q_status,
+            check=q_check,
+            category=q_category,
+            source=q_source,
+            cluster_id=q_cluster_id,
+            wave=q_wave,
+            sort=q_sort,
+        )
+        remaining_ids = {t.id for t in remaining}
+        chosen_next: int | None = None
+        if next_id.isdigit() and int(next_id) in remaining_ids:
+            chosen_next = int(next_id)
+        elif remaining:
+            chosen_next = _pick_next_target_id(remaining, target_id)
+
+        if chosen_next is not None:
+            return RedirectResponse(f"/targets/{chosen_next}{queue_qs}", status_code=303)
+        return RedirectResponse(f"/targets/{target_id}{queue_qs}", status_code=303)
 
     @app.post("/clusters/{cluster_id}/approve")
     def cluster_bulk_approve(cluster_id: int, db: Session = Depends(get_db)):

@@ -225,3 +225,196 @@ def test_review_queue_priority_sort_and_pagination(tmp_path):
     assert r_clamp.status_code == 200
     assert "(page 2 / 2)" in r_clamp.text
     assert "https://manual-item-01.xyz" in r_clamp.text
+
+
+def test_manual_judge_visible_yes_moves_wave3_to_bulk_wave(tmp_path, monkeypatch):
+    from radar.config import get_settings
+    from radar.db.models import Fetch, Target
+    from radar.db.session import get_session
+    from radar.verify.browser import parse_html_evidence, save_html_artifact
+    from radar.verify.decision import assign_dup_risk_and_wave
+
+    monkeypatch.setenv("RADAR_EVIDENCE_DIR", str(tmp_path / "evidence"))
+    get_settings.cache_clear()
+    db_url = f"sqlite:///{tmp_path / 'wave3_override.db'}"
+    app = create_app(database_url=db_url)
+    client = TestClient(app)
+
+    # 1) Hidden-only auto_valid target in Wave 3 (would be forced back to Wave 3 by HTML visibility check)
+    r1 = client.post(
+        "/api/internal/sighting",
+        json={"raw_url": "https://toko-hidden-contoh.co.id/", "collector": "brave", "category_hint": "gambling"},
+    )
+    tid_hidden = r1.json()["target_id"]
+    hidden_html = (
+        "<html><head><title>Toko</title></head><body>"
+        + "<p>" + ("Toko roti segar harian dengan bahan alami pilihan. " * 6) + "</p>"
+        + '<div style="display:none">slot gacor maxwin situs toto togel 4d pragmatic play</div>'
+        + "</body></html>"
+    )
+    with get_session(db_url) as s:
+        t = s.get(Target, tid_hidden)
+        t.verification_status = "auto_valid"
+        t.category = "compromised_site"
+        sha, uri = save_html_artifact(hidden_html, get_settings().evidence_dir)
+        parsed = parse_html_evidence(hidden_html, t.submit_url, status_code=200)
+        s.add(
+            Fetch(
+                target_id=t.id,
+                profile="mobile_direct",
+                http_status=200,
+                final_url=t.submit_url,
+                html_sha256=sha,
+                html_uri=uri,
+                title=parsed.title,
+                text_excerpt=parsed.text_excerpt,
+                has_hidden_links=parsed.has_hidden_links,
+            )
+        )
+        s.flush()
+        assign_dup_risk_and_wave(t, session=s)
+        assert t.wave == 3
+        assert (t.submission_note or "").startswith("Konten judol disembunyikan")
+
+    # 2) Cloaked auto_valid target from urlscan (high dup risk) in Wave 3
+    r2 = client.post(
+        "/api/internal/sighting",
+        json={"raw_url": "https://cloaked-slot88.xyz", "collector": "urlscan", "category_hint": "gambling"},
+    )
+    tid_cloaked = r2.json()["target_id"]
+    with get_session(db_url) as s:
+        t = s.get(Target, tid_cloaked)
+        t.verification_status = "auto_valid"
+        t.cloaking_detected = True
+        t.judge_visible = False
+        assign_dup_risk_and_wave(t, session=s)
+        assert t.wave == 3
+
+    # Reviewer overrides both to judge_visible=true -> Valid
+    resp1 = client.post(
+        f"/targets/{tid_hidden}/decide",
+        data={
+            "decision": "valid",
+            "judge_visible": "true",
+            "submission_note": "Konten judol disembunyikan di kode HTML (display:none), tidak tampak di layar.",
+        },
+        follow_redirects=False,
+    )
+    assert resp1.status_code == 303
+
+    resp2 = client.post(
+        f"/targets/{tid_cloaked}/decide",
+        data={"decision": "valid", "judge_visible": "true"},
+        follow_redirects=False,
+    )
+    assert resp2.status_code == 303
+
+    with get_session(db_url) as s:
+        t_hidden = s.get(Target, tid_hidden)
+        assert t_hidden.verification_status == "manual_valid"
+        assert t_hidden.judge_visible is True
+        assert t_hidden.wave == 2  # medium dup risk -> bulk Wave 2
+        assert not (t_hidden.submission_note or "").startswith("Konten judol disembunyikan")
+
+        t_cloaked = s.get(Target, tid_cloaked)
+        assert t_cloaked.verification_status == "manual_valid"
+        assert t_cloaked.judge_visible is True
+        assert t_cloaked.cloaking_detected is False
+        assert t_cloaked.wave == 1  # urlscan high dup risk -> bulk Wave 1
+
+    # Export page now puts BOTH into Ready Bulk Batches (0 singles left)
+    r_exp = client.get("/export")
+    assert r_exp.status_code == 200
+    assert "Ready Bulk Batches (max 20 URLs each) — 2 URLs" in r_exp.text
+    assert "Single Entries with 140-char Indonesian Notes (0)" in r_exp.text
+    get_settings.cache_clear()
+
+
+def test_target_detail_and_decide_follow_active_review_filter_and_sort(tmp_path):
+    import html
+
+    from radar.db.models import Target
+    from radar.db.session import get_session
+
+    db_url = f"sqlite:///{tmp_path / 'filter_next.db'}"
+    app = create_app(database_url=db_url)
+    client = TestClient(app)
+
+    def _make(url: str, *, prio: int, cat: str, check: str, status: str = "needs_manual", wave: int | None = None) -> int:
+        r = client.post("/api/internal/sighting", json={"raw_url": url, "collector": "brave"})
+        tid = r.json()["target_id"]
+        with get_session(db_url) as s:
+            t = s.get(Target, tid)
+            t.verification_status = status
+            t.manual_priority = prio
+            t.category = cat
+            t.manual_checks = [check] if check else []
+            if wave is not None:
+                t.wave = wave
+        return tid
+
+    # Highest-priority distractor that does NOT match our filter
+    tid_hi = _make("https://highest-prio-gambling.xyz", prio=95, cat="gambling", check="CLOAKING")
+    # Three matching phishing targets with ascending priorities
+    tid_1 = _make("https://phish-one.xyz", prio=20, cat="phishing", check="BRAND_IMPERSONATION")
+    tid_2 = _make("https://phish-two.xyz", prio=40, cat="phishing", check="BRAND_IMPERSONATION")
+    tid_3 = _make("https://phish-three.xyz", prio=60, cat="phishing", check="BRAND_IMPERSONATION")
+
+    # 1) Filtered review queue passes filter+sort query params onto target links
+    qs = "status=needs_manual&check=BRAND_IMPERSONATION&category=phishing&sort=prio_asc&per_page=50"
+    r_list = client.get(f"/review?{qs}")
+    assert r_list.status_code == 200
+    assert f"/targets/{tid_1}?{qs}" in html.unescape(r_list.text)
+    assert "highest-prio-gambling.xyz" not in r_list.text
+
+    # 2) Opening target #1 with those filters picks target #2 (NOT highest-prio distractor!)
+    r_det = client.get(f"/targets/{tid_1}?{qs}")
+    assert r_det.status_code == 200
+    det_html = html.unescape(r_det.text)
+    assert f'name="next_id" value="{tid_2}"' in det_html
+    assert f'href="/targets/{tid_2}?{qs}"' in det_html
+    assert f'href="/targets/{tid_hi}' not in det_html
+
+    # 3) Deciding target #1 redirects to target #2 while preserving the exact filter & sort
+    r_dec = client.post(
+        f"/targets/{tid_1}/decide",
+        data={
+            "decision": "valid",
+            "next_id": str(tid_2),
+            "q_status": "needs_manual",
+            "q_check": "BRAND_IMPERSONATION",
+            "q_category": "phishing",
+            "q_sort": "prio_asc",
+            "q_per_page": "50",
+        },
+        follow_redirects=False,
+    )
+    assert r_dec.status_code == 303
+    assert r_dec.headers["location"] == f"/targets/{tid_2}?{qs}"
+
+    # 4) If target #3 was not next_id (e.g. teammate already judged #2), fallback picks #3, still not #hi
+    with get_session(db_url) as s:
+        s.get(Target, tid_2).verification_status = "manual_valid"
+    r_dec2 = client.post(
+        f"/targets/{tid_1}/decide",
+        data={
+            "decision": "valid",
+            "next_id": str(tid_2),  # stale — already decided by teammate
+            "q_status": "needs_manual",
+            "q_check": "BRAND_IMPERSONATION",
+            "q_category": "phishing",
+            "q_sort": "prio_asc",
+            "q_per_page": "50",
+        },
+        follow_redirects=False,
+    )
+    assert r_dec2.status_code == 303
+    assert r_dec2.headers["location"] == f"/targets/{tid_3}?{qs}"
+
+    # 5) Wave filter on /review works too (e.g. reviewing auto_valid Wave 3 targets)
+    tid_w3 = _make("https://wave3-auto.xyz", prio=10, cat="gambling", check="", status="auto_valid", wave=3)
+    tid_w2 = _make("https://wave2-auto.xyz", prio=90, cat="gambling", check="", status="auto_valid", wave=2)
+    r_w3 = client.get("/review?status=auto_valid&wave=3")
+    assert r_w3.status_code == 200
+    assert f"/targets/{tid_w3}?" in r_w3.text
+    assert f"/targets/{tid_w2}?" not in r_w3.text

@@ -30,6 +30,14 @@
         {% endfor %}
       </select>
     </label>
+    <label>Wave:
+      <select name="wave">
+        <option value="">All waves</option>
+        {% for w in ['1','2','3','4','5'] %}
+        <option value="{{ w }}" {{ 'selected' if wave_filter == w else '' }}>Wave {{ w }}</option>
+        {% endfor %}
+      </select>
+    </label>
     <label>Sort:
       <select name="sort">
         <option value="prio_desc" {{ 'selected' if sort_filter == 'prio_desc' else '' }}>Priority (High → Low)</option>
@@ -105,8 +113,8 @@
       <tr>
         <td><strong>{{ t.manual_priority }}</strong></td>
         <td>
-          <a class="mono" href="/targets/{{ t.id }}">{{ t.submit_url }}</a>
-          <div class="muted">{{ t.target_type }} · {{ t.first_source }}{% if t.cluster_id %} · <a href="/review?status=all&cluster_id={{ t.cluster_id }}">Cluster #{{ t.cluster_id }}</a>{% endif %}</div>
+          <a class="mono" href="/targets/{{ t.id }}{{ target_qs }}">{{ t.submit_url }}</a>
+          <div class="muted">{{ t.target_type }} · {{ t.first_source }}{% if t.wave %} · W{{ t.wave }}{% endif %}{% if t.cluster_id %} · <a href="/review?status=all&cluster_id={{ t.cluster_id }}">Cluster #{{ t.cluster_id }}</a>{% endif %}</div>
         </td>
         <td>{{ t.category or '-' }}</td>
         <td>

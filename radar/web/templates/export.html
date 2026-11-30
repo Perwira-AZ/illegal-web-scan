@@ -46,7 +46,7 @@
         <tbody>
           {% for t in batch %}
           <tr>
-            <td class="mono"><a href="/targets/{{ t.id }}">{{ t.submit_url }}</a></td>
+            <td class="mono"><a href="/targets/{{ t.id }}?status=all&wave={{ t.wave or '' }}">{{ t.submit_url }}</a></td>
             <td>{{ t.category or '-' }}</td>
             <td>W{{ t.wave or '-' }}</td>
             <td class="muted">{{ t.submission_note or t.evidence_summary or '(no note)' }}</td>
@@ -68,7 +68,7 @@
     <tbody>
       {% for t in plan.singles %}
       <tr>
-        <td class="mono"><a href="/targets/{{ t.id }}">{{ t.submit_url }}</a></td>
+        <td class="mono"><a href="/targets/{{ t.id }}?status=all&wave=3">{{ t.submit_url }}</a></td>
         <td>{{ t.category or '-' }}</td>
         <td>{{ t.submission_note or '(no note — edit on detail page)' }}</td>
         <td>

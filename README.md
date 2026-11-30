@@ -62,6 +62,12 @@ sudo docker compose exec web radar reclassify-waves
 ```
 Only pages whose illegal content is hidden in the HTML (hidden elements, or only in `<title>`/meta) go to Wave 3. A page that redirects visitors to another site is judged by where they land, so a doorway that forwards to a gambling site stays in its bulk wave. Pages the check can't decide stay where they are and are marked in the CSV.
 
+**Harvesting hidden HTML links as new entries.** Newly verified targets automatically extract hidden gambling/piracy `<a href>`/`<iframe>` links and client-side redirect destinations (`meta refresh`, JS `location`, `atob()`) and queue them through the normal intake + Stage 0 safety gate. To backfill links from HTML already saved on disk:
+```bash
+sudo docker compose exec web radar harvest-hidden-links --dry-run
+sudo docker compose exec web radar harvest-hidden-links
+```
+
 **Container roles:**
 - `verifier` loads the hostile pages. It has no API keys and uses a database role that can't change budgets, settings or reviews.
 - `classifier` holds the LLM keys and runs the DeepSeek first pass and the approved Gemini second looks.

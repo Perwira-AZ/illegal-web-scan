@@ -15,9 +15,14 @@ import pytest
 from sqlalchemy import select
 
 from radar.cli import main as cli_main
+from radar.collectors.pivots import (
+    HIDDEN_LINK_MAX_PER_PIVOT,
+    extract_pivots_from_fetch,
+    harvest_hidden_links_from_existing,
+)
 from radar.config import get_settings
 from radar.core.intake import ingest_sighting
-from radar.db.models import Classification, Fetch, Review, Target
+from radar.db.models import Classification, Fetch, Pivot, Review, Target
 from radar.db.seed import seed_all
 from radar.db.session import get_session, init_db
 from radar.verify.browser import parse_html_evidence, save_html_artifact
@@ -27,7 +32,11 @@ from radar.verify.decision import (
     reclassify_existing_waves,
 )
 from radar.verify.rules import evaluate_rules
-from radar.verify.visibility import analyze_html, assess_target_visibility
+from radar.verify.visibility import (
+    analyze_html,
+    assess_target_visibility,
+    extract_hidden_entry_urls,
+)
 
 LEGIT = "<p>" + "Kampus Contoh menggelar seminar nasional pendidikan dan riset terapan. " * 6 + "</p>"
 SPAM = "slot gacor maxwin situs toto togel 4d rtp live pragmatic play bonus new member"
@@ -435,3 +444,232 @@ def test_cli_dry_run_writes_report_and_changes_nothing(tmp_path, evidence, monke
     assert "APPLIED" in capsys.readouterr().out
     with get_session(db_url) as s:
         assert s.get(Target, tid).wave == 3
+
+
+# --- hidden link & client-redirect entry harvesting ---------------------------------------------
+
+
+def test_extract_hidden_entry_urls_captures_spam_links_iframes_and_redirects():
+    html = page(
+        LEGIT
+        + '<a href="https://visible-slot.xyz/play">Slot Gacor Visible</a>'
+        + '<div class="sr-only">'
+        + '  <a href="https://wordpress.org/">Powered by WordPress</a>'
+        + '  <a href="https://betterhelp.com/">Support</a>'
+        + "</div>"
+        + '<div style="display:none">'
+        + '  <a href="https://opaque-mirror-contoh.xyz/daftar#top">Situs Toto 4D Resmi</a>'
+        + '  <a href="https://jerukbet-fresh.com/login">Daftar</a>'
+        + '  <a href="https://kampus-contoh.ac.id/berita">Slot Gacor Internal</a>'
+        + '  <a href="https://cdn.slot88.xyz/banner.png">Slot Gacor Image</a>'
+        + '  <a href="https://slot88.xyz/style.css">Slot Gacor CSS</a>'
+        + '  <a href="https://lk21-baru.xyz/nonton">Nonton</a>'
+        + "</div>"
+        + '<div style="position:absolute;left:-9999px">Daftar Slot Gacor Maxwin: '
+        + '  <a href="https://clean-doorway-contoh.net/go">Klik Disini</a>'
+        + "</div>"
+        + '<iframe src="https://slotmaxwin88.vip/embed" width="0" height="0"></iframe>',
+        head=(
+            "<title>Kampus Contoh</title>"
+            f'<script>var u = atob("{JERUK_B64}"); window.location = u;</script>'
+            '<meta http-equiv="refresh" content="0; url=https://meta-doorway-contoh.com/go">'
+        ),
+    )
+
+    items = extract_hidden_entry_urls(
+        html,
+        base_url="https://kampus-contoh.ac.id/ojs/promo/",
+        parent_host="kampus-contoh.ac.id",
+    )
+    by_url = {item["url"]: item for item in items}
+
+    assert "https://jerukbet-fresh.com/" in by_url
+    assert by_url["https://jerukbet-fresh.com/"]["source_kind"] == "client_redirect"
+    assert "https://meta-doorway-contoh.com/go" in by_url
+    assert by_url["https://meta-doorway-contoh.com/go"]["source_kind"] == "client_redirect"
+
+    assert "https://opaque-mirror-contoh.xyz/daftar" in by_url
+    assert by_url["https://opaque-mirror-contoh.xyz/daftar"]["source_kind"] == "hidden_link"
+    assert "https://jerukbet-fresh.com/login" in by_url
+    assert "https://lk21-baru.xyz/nonton" in by_url
+    assert "https://clean-doorway-contoh.net/go" in by_url
+    assert by_url["https://slotmaxwin88.vip/embed"]["source_kind"] == "hidden_iframe"
+
+    # Must NOT extract visible links, same-site links, static assets, or benign hidden links
+    assert "https://visible-slot.xyz/play" not in by_url
+    assert "https://kampus-contoh.ac.id/berita" not in by_url
+    assert "https://cdn.slot88.xyz/banner.png" not in by_url
+    assert "https://slot88.xyz/style.css" not in by_url
+    assert "https://wordpress.org/" not in by_url
+    assert "https://betterhelp.com/" not in by_url
+
+
+def test_extract_pivots_from_fetch_ingests_hidden_links_and_redirects_with_guardrails(
+    db_session, evidence
+):
+    html = page(
+        LEGIT
+        + '<div style="display:none">Slot Gacor Maxwin: '
+        + '  <a href="https://opaque-mirror-contoh.xyz/daftar">Situs Toto 4D</a>'
+        + '  <a href="https://t.me/judol_cs_contoh">CS Resmi</a>'
+        + '  <a href="https://evil-drop-contoh.xyz/slotgacor.apk">Download APK</a>'
+        + '  <a href="https://evil-drop-contoh.xyz/wp-content/shell.php">Panel</a>'
+        + "</div>",
+        head=f'<title>Kampus</title><script>var u = atob("{JERUK_B64}"); window.location = u;</script>',
+    )
+    parent = valid_target(
+        db_session,
+        "https://kampus-contoh.ac.id/ojs/promo/",
+        category="compromised_site",
+    )
+    fetch = add_fetch(db_session, parent, html)
+    extract_pivots_from_fetch(db_session, parent, fetch)
+
+    mirror = db_session.execute(
+        select(Target).where(Target.host == "opaque-mirror-contoh.xyz")
+    ).scalar_one()
+    assert mirror.first_source == "pivot_hidden_link"
+    assert mirror.category is None  # compromised_site hint must not bleed onto gambling mirrors
+    assert mirror.do_not_fetch is False
+    assert assign_dup_risk_and_wave(mirror).dup_risk == "low"
+
+    redir = db_session.execute(
+        select(Target).where(Target.host == "jerukbet-fresh.com")
+    ).scalar_one()
+    assert redir.first_source == "pivot_redirect"
+    assert redir.category is None
+    assert assign_dup_risk_and_wave(redir).dup_risk == "low"
+
+    # Social link routes to pivots, never targets
+    assert db_session.execute(select(Target).where(Target.host == "t.me")).scalar_one_or_none() is None
+    pivot = db_session.execute(
+        select(Pivot).where(Pivot.type == "social_link", Pivot.value.like("%judol_cs_contoh%"))
+    ).scalar_one()
+    assert pivot is not None
+
+    # APK and webshell are caught by Stage 0 safety gate
+    blocked = db_session.execute(
+        select(Target).where(Target.host == "evil-drop-contoh.xyz")
+    ).scalars().all()
+    assert len(blocked) == 2
+    assert all(b.do_not_fetch and b.do_not_submit and b.verification_status == "on_hold" for b in blocked)
+
+    # Recursion cap: a target already discovered via pivot_hidden_link fans out at most HIDDEN_LINK_MAX_PER_PIVOT
+    many_links = "".join(
+        f'<a href="https://fanout-{i}-slot.xyz/">Slot Gacor {i}</a>' for i in range(12)
+    )
+    fanout_parent = valid_target(
+        db_session,
+        "https://pivot-parent-contoh.xyz/",
+        first_source="pivot_hidden_link",
+    )
+    fanout_fetch = add_fetch(
+        db_session, fanout_parent, page(LEGIT + f'<div style="display:none">{many_links}</div>')
+    )
+    extract_pivots_from_fetch(db_session, fanout_parent, fanout_fetch)
+    created_fanout = db_session.execute(
+        select(Target).where(Target.host.like("fanout-%-slot.xyz"))
+    ).scalars().all()
+    assert len(created_fanout) == HIDDEN_LINK_MAX_PER_PIVOT
+
+
+def test_harvest_hidden_links_dry_run_matches_apply(db_session, evidence):
+    db = db_session
+    existing = valid_target(db, "https://already-known-slot.xyz/", page(VISIBLE_JUDOL))
+
+    p1_html = page(
+        LEGIT
+        + '<div style="display:none">Slot Gacor Maxwin: '
+        + '  <a href="https://new-mirror-one.xyz/daftar">Situs Toto</a>'
+        + f'  <a href="{existing.submit_url}">Existing</a>'
+        + '  <a href="https://wa.me/6281234567890">WA CS</a>'
+        + '  <a href="https://evil-apk-contoh.xyz/gacor.apk">APK</a>'
+        + '  <a href="https://www.google.com/search?q=slot">Google</a>'
+        + "</div>"
+    )
+    valid_target(db, "https://parent-one.co.id/", p1_html, category="compromised_site")
+
+    # needs_manual parent with atob redirect + duplicate link already seen on parent 1
+    p2_html = page(
+        LEGIT + '<div style="display:none"><a href="https://new-mirror-one.xyz/daftar">Slot Gacor</a></div>',
+        head=f'<title>Manual</title><script>var u = atob("{JERUK_B64}"); window.location = u;</script>',
+    )
+    p2 = db.get(Target, ingest_sighting(db, "https://parent-two.co.id/", collector="test", enqueue=False).target_id)
+    p2.verification_status = "needs_manual"
+    add_fetch(db, p2, p2_html)
+
+    # auto_rejected target must be ignored by harvest
+    rejected = db.get(
+        Target, ingest_sighting(db, "https://rejected-parent.co.id/", collector="test", enqueue=False).target_id
+    )
+    rejected.verification_status = "auto_rejected"
+    add_fetch(
+        db,
+        rejected,
+        page(LEGIT + '<div style="display:none"><a href="https://should-not-harvest-slot.xyz/">Slot Gacor</a></div>'),
+    )
+    db.flush()
+
+    target_count_before = len(db.execute(select(Target)).scalars().all())
+    preview = harvest_hidden_links_from_existing(db, dry_run=True)
+    assert not db.dirty and not db.new
+    assert len(db.execute(select(Target)).scalars().all()) == target_count_before
+    assert preview["parents_scanned"] == 3  # existing, parent-one, parent-two (not rejected)
+    assert preview["created"] == 2  # new-mirror-one.xyz + jerukbet-fresh.com
+    assert preview["existing"] == 2  # already-known-slot.xyz + deduped new-mirror-one.xyz on parent-two
+    assert preview["social_pivot"] == 1
+    assert preview["sensitive_blocked"] == 1
+    assert preview["skipped"] == 1  # google.com excluded by never_submit
+
+    applied = harvest_hidden_links_from_existing(db, dry_run=False)
+    for key in (
+        "parents_scanned",
+        "parents_with_html",
+        "parents_with_links",
+        "urls_found",
+        "created",
+        "existing",
+        "social_pivot",
+        "sensitive_blocked",
+        "skipped",
+    ):
+        assert applied[key] == preview[key], f"mismatch on {key}: {applied[key]} vs {preview[key]}"
+
+    assert db.execute(select(Target).where(Target.host == "new-mirror-one.xyz")).scalar_one().first_source == "pivot_hidden_link"
+    assert db.execute(select(Target).where(Target.host == "jerukbet-fresh.com")).scalar_one().first_source == "pivot_redirect"
+    assert db.execute(select(Target).where(Target.host == "should-not-harvest-slot.xyz")).scalar_one_or_none() is None
+    assert db.execute(select(Target).where(Target.host == "www.google.com")).scalar_one_or_none() is None
+
+    # Idempotent: running again queues nothing new
+    again = harvest_hidden_links_from_existing(db, dry_run=True)
+    assert again["created"] == 0
+
+
+def test_cli_harvest_hidden_links_dry_run_and_apply(tmp_path, evidence, monkeypatch, capsys):
+    db_url = f"sqlite:///{tmp_path / 'harvest_cli.db'}"
+    monkeypatch.setenv("RADAR_DATABASE_URL", db_url)
+    get_settings.cache_clear()
+    init_db(db_url)
+    with get_session(db_url) as s:
+        seed_all(s)
+        valid_target(
+            s,
+            "https://hidden-parent-cli.co.id/",
+            page(
+                LEGIT
+                + '<div style="display:none"><a href="https://harvested-cli-slot.xyz/daftar">Slot Gacor Maxwin</a></div>'
+            ),
+        )
+
+    cli_main(["harvest-hidden-links", "--dry-run"])
+    out = capsys.readouterr().out
+    assert "DRY RUN" in out and "New targets to queue: 1" in out
+    with get_session(db_url) as s:
+        assert s.execute(select(Target).where(Target.host == "harvested-cli-slot.xyz")).scalar_one_or_none() is None
+
+    cli_main(["harvest-hidden-links", "--limit", "10"])
+    out = capsys.readouterr().out
+    assert "APPLIED" in out and "New targets queued: 1" in out
+    with get_session(db_url) as s:
+        t = s.execute(select(Target).where(Target.host == "harvested-cli-slot.xyz")).scalar_one()
+        assert t.first_source == "pivot_hidden_link"

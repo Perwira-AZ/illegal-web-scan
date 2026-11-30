@@ -3,18 +3,29 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from radar.core.intake import ingest_sighting
-from radar.db.models import Cluster, Fetch, Pivot, Target, TargetPivot
+from radar.core.normalize import normalize_url
+from radar.core.safety import evaluate_safety_gate
+from radar.db.models import Cluster, Fetch, Pivot, ReferenceList, Target, TargetPivot
+from radar.verify.visibility import extract_hidden_entry_urls, load_fetch_html
 
 # Generic CMS favicons that must never be pivoted on (§4.6)
 FAVICON_STOPLIST = {
     "-1166125415",  # WordPress default
     "0",
 }
+
+HIDDEN_PIVOT_SOURCES = ("pivot_hidden_link", "pivot_redirect")
+HIDDEN_LINK_MAX_PER_TARGET = 20
+HIDDEN_LINK_MAX_PER_PIVOT = 5
+_HARVEST_BROWSER_PROFILES = ("mobile_direct", "desktop_direct", "mobile_google")
+_HARVEST_TARGET_STATUSES = ("auto_valid", "manual_valid", "needs_manual")
 
 _BRAND_NUM_RE = re.compile(r"^([a-z]{3,16})(\d{2,4})$")
 _CHEAP_TLDS = ("xyz", "top", "vip", "sbs", "cfd", "lol", "my.id", "biz.id")
@@ -125,7 +136,251 @@ def extract_pivots_from_fetch(session: Session, target: Target, fetch: Fetch) ->
             priority=55,
         )
 
+    # Hidden HTML links (<a>/<iframe>) and client-side redirects (meta refresh / JS / atob)
+    html = load_fetch_html(fetch)
+    if html:
+        max_hidden = (
+            HIDDEN_LINK_MAX_PER_PIVOT
+            if target.first_source in HIDDEN_PIVOT_SOURCES
+            else HIDDEN_LINK_MAX_PER_TARGET
+        )
+        hidden_entries = extract_hidden_entry_urls(
+            html,
+            base_url=fetch.final_url or target.submit_url,
+            parent_host=target.host,
+            max_urls=max_hidden,
+        )
+        child_hint = None if target.category == "compromised_site" else target.category
+        for item in hidden_entries:
+            collector_name = (
+                "pivot_redirect"
+                if item["source_kind"] == "client_redirect"
+                else "pivot_hidden_link"
+            )
+            ingest_sighting(
+                session,
+                item["url"],
+                collector=collector_name,
+                source_ref=f"target:{target.id}",
+                context={
+                    "parent_target_id": target.id,
+                    "parent_url": target.submit_url,
+                    "kind": item["source_kind"],
+                    "hide_method": item.get("hide_method") or "",
+                    "anchor": item.get("anchor") or "",
+                },
+                category_hint=child_hint,
+                priority=55,
+            )
+
     return pivots
+
+
+def _latest_harvest_fetches(session: Session, target: Target) -> list[Fetch]:
+    """Latest usable browser fetches for `target`, falling back to `http_probe`."""
+    rows = (
+        session.execute(
+            select(Fetch)
+            .where(
+                Fetch.target_id == target.id,
+                Fetch.profile.in_((*_HARVEST_BROWSER_PROFILES, "http_probe")),
+                Fetch.error.is_(None),
+                Fetch.is_challenge.is_(False),
+                Fetch.is_parked.is_(False),
+                Fetch.html_uri.is_not(None),
+            )
+            .order_by(Fetch.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    latest: dict[str, Fetch] = {}
+    for f in rows:
+        latest.setdefault(f.profile, f)
+    browser = [latest[p] for p in _HARVEST_BROWSER_PROFILES if p in latest]
+    if browser:
+        return browser
+    probe = latest.get("http_probe")
+    return [probe] if probe is not None else []
+
+
+def _ref_set_uncached(session: Session, list_name: str) -> set[str]:
+    rows = (
+        session.execute(select(ReferenceList.value).where(ReferenceList.list_name == list_name))
+        .scalars()
+        .all()
+    )
+    return {v.lower() for v in rows}
+
+
+def _preview_ingest_status(
+    raw_url: str,
+    *,
+    platform_suffixes: set[str],
+    never_submit: set[str],
+    official_brands: set[str],
+    known_event_keys: set[str],
+    category_hint: str | None,
+) -> str:
+    """Mirror `ingest_sighting` status classification without touching the database."""
+    norm = normalize_url(raw_url, platform_suffixes=platform_suffixes or None)
+    if norm.is_social_pivot:
+        return "social_pivot"
+    if not norm.is_valid_event_url:
+        return "skipped_invalid"
+    safety = evaluate_safety_gate(
+        norm,
+        context_text=category_hint or "",
+        never_submit_domains=never_submit,
+        official_brand_domains=official_brands,
+    )
+    if not safety.allow_ingest:
+        return "skipped_excluded"
+    if safety.do_not_fetch:
+        return "sensitive_blocked"
+    if norm.event_key in known_event_keys:
+        return "existing"
+    if norm.event_key:
+        known_event_keys.add(norm.event_key)
+    return "created"
+
+
+def harvest_hidden_links_from_existing(
+    session: Session,
+    *,
+    dry_run: bool = False,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Backfill hidden HTML links and client-side redirects from already-fetched targets.
+
+    Scans saved `.html.gz` evidence of `auto_valid`, `manual_valid`, and `needs_manual` targets.
+    When `dry_run=True`, performs zero database writes and reports the exact counts and sample
+    URLs that a real run would queue.
+    """
+    q = (
+        select(Target)
+        .where(
+            Target.verification_status.in_(_HARVEST_TARGET_STATUSES),
+            Target.do_not_fetch.is_(False),
+        )
+        .order_by(Target.id.asc())
+    )
+    if limit is not None and limit > 0:
+        q = q.limit(limit)
+    targets = session.execute(q).scalars().all()
+
+    platform_suffixes: set[str] = set()
+    never_submit: set[str] = set()
+    official_brands: set[str] = set()
+    known_event_keys: set[str] = set()
+    if dry_run:
+        platform_suffixes = _ref_set_uncached(session, "platform_suffixes")
+        never_submit = _ref_set_uncached(session, "never_submit")
+        official_brands = _ref_set_uncached(session, "official_brand_domains")
+        known_event_keys = set(session.execute(select(Target.event_key)).scalars().all())
+
+    counts: Counter[str] = Counter()
+    samples: list[dict[str, Any]] = []
+    parents_with_html = 0
+    parents_with_links = 0
+    urls_found = 0
+
+    for target in targets:
+        fetches = _latest_harvest_fetches(session, target)
+        max_hidden = (
+            HIDDEN_LINK_MAX_PER_PIVOT
+            if target.first_source in HIDDEN_PIVOT_SOURCES
+            else HIDDEN_LINK_MAX_PER_TARGET
+        )
+        loaded_any = False
+        per_parent: dict[str, dict[str, str]] = {}
+        for fetch in fetches:
+            html = load_fetch_html(fetch)
+            if html is None:
+                continue
+            loaded_any = True
+            extracted = extract_hidden_entry_urls(
+                html,
+                base_url=fetch.final_url or target.submit_url,
+                parent_host=target.host,
+                max_urls=max_hidden,
+            )
+            for item in extracted:
+                if item["url"] not in per_parent:
+                    per_parent[item["url"]] = item
+                    if len(per_parent) >= max_hidden:
+                        break
+            if len(per_parent) >= max_hidden:
+                break
+
+        if loaded_any:
+            parents_with_html += 1
+        if not per_parent:
+            continue
+
+        parents_with_links += 1
+        child_hint = None if target.category == "compromised_site" else target.category
+
+        for item in per_parent.values():
+            urls_found += 1
+            if dry_run:
+                status = _preview_ingest_status(
+                    item["url"],
+                    platform_suffixes=platform_suffixes,
+                    never_submit=never_submit,
+                    official_brands=official_brands,
+                    known_event_keys=known_event_keys,
+                    category_hint=child_hint,
+                )
+            else:
+                collector_name = (
+                    "pivot_redirect"
+                    if item["source_kind"] == "client_redirect"
+                    else "pivot_hidden_link"
+                )
+                res = ingest_sighting(
+                    session,
+                    item["url"],
+                    collector=collector_name,
+                    source_ref=f"target:{target.id}",
+                    context={
+                        "parent_target_id": target.id,
+                        "parent_url": target.submit_url,
+                        "kind": item["source_kind"],
+                        "hide_method": item.get("hide_method") or "",
+                        "anchor": item.get("anchor") or "",
+                    },
+                    category_hint=child_hint,
+                    priority=55,
+                )
+                status = res.status
+
+            counts[status] += 1
+            if status == "created" and len(samples) < 25:
+                samples.append(
+                    {
+                        "parent_id": target.id,
+                        "parent_url": target.submit_url,
+                        "url": item["url"],
+                        "kind": item["source_kind"],
+                        "hide_method": item.get("hide_method") or "",
+                        "anchor": item.get("anchor") or "",
+                    }
+                )
+
+    return {
+        "dry_run": dry_run,
+        "parents_scanned": len(targets),
+        "parents_with_html": parents_with_html,
+        "parents_with_links": parents_with_links,
+        "urls_found": urls_found,
+        "created": counts.get("created", 0),
+        "existing": counts.get("existing", 0),
+        "social_pivot": counts.get("social_pivot", 0),
+        "sensitive_blocked": counts.get("sensitive_blocked", 0),
+        "skipped": counts.get("skipped_invalid", 0) + counts.get("skipped_excluded", 0),
+        "samples": samples,
+    }
 
 
 def generate_brand_permutations(domain_label: str, *, max_variants: int = 12) -> list[str]:

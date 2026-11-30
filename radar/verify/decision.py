@@ -391,7 +391,14 @@ class WavePlan:
 
 
 def _dup_risk(target: Target) -> str:
-    if target.first_source in ("ctstream", "crtsh", "pivot_direct", "hub_expand"):
+    if target.first_source in (
+        "ctstream",
+        "crtsh",
+        "pivot_direct",
+        "pivot_hidden_link",
+        "pivot_redirect",
+        "hub_expand",
+    ):
         return "low"
     if target.target_type in ("platform_hosted", "compromised_path", "subdomain"):
         return "low"

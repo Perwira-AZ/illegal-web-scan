@@ -13,6 +13,7 @@ import uvicorn
 from radar.collectors.brave import run_brave_collector
 from radar.collectors.crtsh import run_crtsh_collector
 from radar.collectors.feeds import run_feeds_collector
+from radar.collectors.pivots import harvest_hidden_links_from_existing
 from radar.collectors.urlscan import search_urlscan
 from radar.config import get_settings
 from radar.core.intake import ingest_sighting
@@ -90,6 +91,20 @@ def main(argv: list[str] | None = None) -> None:
         metavar="PATH",
         default=None,
         help="Write one row per checked target to PATH ('-' for stdout; the summary then goes to stderr)",
+    )
+
+    p_harvest = sub.add_parser(
+        "harvest-hidden-links",
+        help=(
+            "Scan saved HTML of verified/manual targets for hidden links and client-side "
+            "redirects, and queue newly discovered sites as targets"
+        ),
+    )
+    p_harvest.add_argument(
+        "--dry-run", action="store_true", help="Preview extracted entries without modifying the database"
+    )
+    p_harvest.add_argument(
+        "--limit", type=int, default=None, help="Maximum number of parent targets to scan"
     )
 
     args = parser.parse_args(argv)
@@ -186,6 +201,16 @@ def main(argv: list[str] | None = None) -> None:
             _write_reclassify_csv(result["rows"], args.csv)
         _print_reclassify_summary(result, out=out, csv_path=args.csv)
 
+    elif args.cmd == "harvest-hidden-links":
+        init_db()
+        with get_session() as s:
+            result = harvest_hidden_links_from_existing(
+                s, dry_run=args.dry_run, limit=args.limit
+            )
+            if args.dry_run:
+                s.rollback()  # belt and braces: a preview must never write
+        _print_harvest_summary(result)
+
 
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
@@ -266,6 +291,31 @@ def _print_reclassify_summary(result: dict, *, out, csv_path: str | None) -> Non
             if n:
                 say(f"  {status}: {n} ({hint})")
         say("  " + ("The CSV report lists them." if csv_path else "Rerun with --csv report.csv to list them."))
+
+
+def _print_harvest_summary(result: dict) -> None:
+    label = "DRY RUN, nothing changed" if result["dry_run"] else "APPLIED"
+    action = "New targets to queue" if result["dry_run"] else "New targets queued"
+    print(
+        f"[{label}] Scanned {result['parents_scanned']} targets "
+        f"({result['parents_with_html']} with saved HTML; "
+        f"{result['parents_with_links']} had hidden/redirect links)."
+    )
+    print(f"  Candidate URLs extracted: {result['urls_found']}")
+    print(f"  {action}: {result['created']}")
+    print(f"  Already in database:      {result['existing']}")
+    print(f"  Social pivots (t.me/wa):  {result['social_pivot']}")
+    print(f"  Safety-gate blocked:      {result['sensitive_blocked']}")
+    print(f"  Skipped (excluded/other): {result['skipped']}")
+    samples = result.get("samples") or []
+    if samples:
+        print(f"\nSample new entries (showing {len(samples)}):")
+        for item in samples:
+            method = item["hide_method"] or item["kind"]
+            print(
+                f"  #{item['parent_id']} [{item['kind']} / {method}] "
+                f"{item['url']}  (from {item['parent_url']})"
+            )
 
 
 if __name__ == "__main__":

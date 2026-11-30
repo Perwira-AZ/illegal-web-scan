@@ -28,7 +28,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 from bs4.element import CData, Comment, Declaration, Doctype, ProcessingInstruction
@@ -85,6 +85,30 @@ _GAMBLING_HOST_RE = re.compile(
 _GAMBLING_BRAND_HOST_RE = re.compile(
     r"gacor|slot|togel|toto|maxwin|judol|sbobet|casino|poker|scatter|mahjong|jackpot|parlay|zeus"
     r"|4d|bet|hoki|88|77|303"
+)
+# Tighter brand-domain match used when extracting hidden <a>/<iframe> destinations as new entries,
+# so benign hosts like betterhelp.com or betawi.jakarta.go.id don't get queued without spam context.
+_GAMBLING_BRAND_EXTRACT_RE = re.compile(
+    r"toto|hoki|(?:bet|4d|88|77|303|138|168|777)(?=[-\d.]|$)",
+    re.IGNORECASE,
+)
+_ADULT_PIRACY_HOST_RE = re.compile(
+    r"bokep|simontok|nekopoi|javsub|javhd|filmsemi|porn|xxx|hentai"
+    r"|lk21|layarkaca|dunia21|indoxxi|rebahin|idlix|filmapik|nodrakor"
+    r"|otakudesu|samehadaku|komikcast|komikindo|score808|yallashoot|bgibola|nobartv",
+    re.IGNORECASE,
+)
+_ADULT_PIRACY_TEXT_RE = re.compile(
+    r"(?<![a-z0-9])(?:bokep|video\s+dewasa|film\s+semi|nonton\s+film\s+gratis|lk21|layarkaca21"
+    r"|indoxxi|rebahin|idlix|nodrakor|otakudesu|samehadaku|komikcast|komikindo|streaming\s+bola\s+gratis)"
+    r"(?![a-z0-9])",
+    re.IGNORECASE,
+)
+# Pure static assets to skip when harvesting hidden link entries (binary/dump extensions like
+# .apk/.zip/.sql are intentionally left to Stage 0 safety gate in ingest_sighting).
+_STATIC_ASSET_EXT_RE = re.compile(
+    r"\.(?:css|js|mjs|png|jpe?g|gif|svg|webp|ico|avif|woff2?|ttf|eot|otf|mp4|webm|mp3|wav|pdf|xml|json)$",
+    re.IGNORECASE,
 )
 _META_REFRESH_URL_RE = re.compile(r"url\s*=\s*['\"]?\s*([^'\"\s>]+)", re.IGNORECASE)
 _JS_REDIRECT_RE = re.compile(
@@ -475,6 +499,144 @@ def analyze_html(html: str, *, base_url: str = "") -> PageVisibility:
         visible_chars=len(re.sub(r"\s+", " ", visible_text)),
         redirect_urls=_client_redirects(soup, base_url),
     )
+
+
+def _resolve_external_url(
+    raw_ref: str, *, base_url: str, same_sites: set[str]
+) -> tuple[str, str] | None:
+    """Resolve a candidate href/src/redirect URL and filter out same-site links and static assets."""
+    ref = (raw_ref or "").strip()
+    if not ref or ref.startswith(("#", "javascript:", "mailto:", "tel:", "data:")):
+        return None
+    try:
+        resolved = urljoin(base_url, ref) if base_url else ref
+        parts = urlsplit(resolved)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https"):
+        return None
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host or "." not in host:
+        return None
+    if registered_domain_of(host) in same_sites:
+        return None
+    if parts.path and _STATIC_ASSET_EXT_RE.search(parts.path):
+        return None
+    clean_url = urlunsplit((parts.scheme.lower(), parts.netloc, parts.path, parts.query, ""))
+    return clean_url, host
+
+
+def extract_hidden_entry_urls(
+    html: str,
+    *,
+    base_url: str = "",
+    parent_host: str = "",
+    max_urls: int = 20,
+) -> list[dict[str, str]]:
+    """Extract candidate illegal-site URLs hidden in a verified page's HTML.
+
+    Captures two high-signal sources that normal visible-page crawlers miss:
+    1. Client-side redirect destinations (meta refresh, inline JS location, atob() payloads),
+       e.g. doorway pages that send visitors straight to a gambling domain.
+    2. Hidden `<a href>` / `<iframe src>` elements (display:none, off-screen, font-size:0,
+       noscript, zero-size, hidden attribute, <style>-hidden class/id) whose destination host
+       looks like gambling/adult/piracy OR whose anchor text / enclosing hidden spam block
+       contains illegal keywords.
+
+    Benign hidden links (e.g. `sr-only` links to wordpress.org), same-site links, and static
+    assets (.css/.js/.png/...) are skipped. Stage 0 safety gate and `never_submit` filtering
+    still run downstream inside `ingest_sighting()`.
+    """
+    if not html or max_urls <= 0:
+        return []
+    soup = BeautifulSoup(html, "lxml")
+    sheet = _stylesheet_hiding(soup)
+
+    base_host = ""
+    if base_url:
+        try:
+            base_host = (urlsplit(base_url).hostname or "").lower().rstrip(".")
+        except ValueError:
+            base_host = ""
+    same_sites = {
+        registered_domain_of(h)
+        for h in (parent_host.lower().rstrip("."), base_host)
+        if h
+    }
+
+    found: dict[str, dict[str, str]] = {}
+
+    # 1. Client-side redirects first so high-value redirect destinations are never truncated
+    for raw_redir in _client_redirects(soup, base_url):
+        resolved = _resolve_external_url(raw_redir, base_url=base_url, same_sites=same_sites)
+        if not resolved:
+            continue
+        clean_url, _host = resolved
+        if clean_url not in found:
+            found[clean_url] = {
+                "url": clean_url,
+                "source_kind": "client_redirect",
+                "hide_method": "client_redirect",
+                "anchor": "",
+            }
+            if len(found) >= max_urls:
+                return list(found.values())
+
+    # 2. Hidden <a> and <iframe> elements
+    root = soup.body or soup
+    stack: list[tuple[object, str | None, bool]] = [
+        (child, None, False) for child in reversed(root.contents)
+    ]
+    while stack and len(found) < max_urls:
+        node, inherited, inherited_block_illegal = stack.pop()
+        if not isinstance(node, Tag) or node.name in _SKIP_TAGS:
+            continue
+
+        if inherited is not None:
+            reason = inherited
+            block_illegal = inherited_block_illegal
+        else:
+            reason = _element_hide_reason(node, sheet)
+            if reason is not None and node.name not in ("html", "body"):
+                block_text = node.get_text(" ", strip=True)[:20_000]
+                block_illegal = bool(
+                    find_terms(block_text) or _ADULT_PIRACY_TEXT_RE.search(block_text)
+                )
+            else:
+                block_illegal = False
+
+        if reason is not None and node.name in ("a", "iframe"):
+            raw_ref = str(
+                (node.get("src") if node.name == "iframe" else node.get("href")) or ""
+            ).strip()
+            resolved = _resolve_external_url(raw_ref, base_url=base_url, same_sites=same_sites)
+            if resolved:
+                clean_url, host = resolved
+                anchor_parts = (
+                    node.get_text(" ", strip=True),
+                    str(node.get("title") or "").strip(),
+                    str(node.get("aria-label") or "").strip(),
+                )
+                anchor = re.sub(r"\s+", " ", " ".join(p for p in anchor_parts if p)).strip()[:200]
+                host_illegal = bool(
+                    _GAMBLING_HOST_RE.search(host)
+                    or _ADULT_PIRACY_HOST_RE.search(host)
+                    or _GAMBLING_BRAND_EXTRACT_RE.search(host)
+                )
+                anchor_illegal = bool(
+                    anchor and (find_terms(anchor) or _ADULT_PIRACY_TEXT_RE.search(anchor))
+                )
+                if (host_illegal or anchor_illegal or block_illegal) and clean_url not in found:
+                    found[clean_url] = {
+                        "url": clean_url,
+                        "source_kind": "hidden_iframe" if node.name == "iframe" else "hidden_link",
+                        "hide_method": reason,
+                        "anchor": anchor,
+                    }
+
+        stack.extend((child, reason, block_illegal) for child in reversed(node.contents))
+
+    return list(found.values())[:max_urls]
 
 
 # --- Target decision ----------------------------------------------------------------------------

@@ -37,12 +37,39 @@
 </div>
 
 <div class="card">
+  <h3 style="margin-top: 0;">Free-Tier Monthly Quotas (Opt-In Collectors)</h3>
+  <table>
+    <thead><tr><th>Provider</th><th>Status</th><th>Period</th><th>Used / Limit</th><th>Remaining</th></tr></thead>
+    <tbody>
+      {% for q in api_quotas %}
+      <tr>
+        <td><strong>{{ q.provider }}</strong><div class="muted">{{ q.label }}</div></td>
+        <td>
+          {% if q.configured %}
+            <span class="badge badge-green">configured</span>
+          {% else %}
+            <span class="badge">key not set</span>
+          {% endif %}
+        </td>
+        <td class="mono">{{ q.period }}</td>
+        <td>{{ q.used }} / {{ q.limit }}</td>
+        <td>{{ q.remaining }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
   <h3 style="margin-top: 0;">Run Collectors On Demand</h3>
   <div class="row">
     <button onclick="runCol('brave')" class="btn-primary">Run Brave (5 queries)</button>
+    <button onclick="runCol('serpapi')" class="btn-primary">Run SerpApi (5 queries)</button>
     <button onclick="runCol('urlscan')">Run urlscan.io</button>
     <button onclick="runCol('crtsh')">Run crt.sh</button>
     <button onclick="runCol('feeds')">Run Threat Feeds</button>
+    <button onclick="runCol('fofa')">Run FOFA</button>
+    <button onclick="runCol('censys')">Run Censys</button>
   </div>
   <pre id="colOut" style="margin-top: 10px; display: none;"></pre>
 </div>

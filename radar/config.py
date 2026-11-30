@@ -56,9 +56,19 @@ class Settings(BaseSettings):
     deepseek_thinking: str = Field(default="low")
     deepseek_max_retries: int = Field(default=2)
 
-    # Optional infra engines (disabled under Rp 500k cap)
+    # Free-tier opt-in search / infra collectors (disabled when key/token is blank; hard-capped to free quota)
+    serpapi_api_key: str = Field(default="")
+    serpapi_monthly_limit: int = Field(default=250)
+
     fofa_email: str = Field(default="")
     fofa_key: str = Field(default="")
+    fofa_base_url: str = Field(default="https://fofa.info")
+    fofa_monthly_limit: int = Field(default=300)
+
+    censys_api_token: str = Field(default="")
+    censys_org_id: str = Field(default="")
+    censys_monthly_limit: int = Field(default=250)
+
     shodan_api_key: str = Field(default="")
 
     # Verifier & guardrails (DESIGN.md §2, §6.1, §6.3)

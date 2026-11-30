@@ -13,9 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from radar.collectors.brave import run_brave_collector
+from radar.collectors.censys import run_censys_collector
 from radar.collectors.crtsh import run_crtsh_collector
 from radar.collectors.feeds import run_feeds_collector
+from radar.collectors.fofa import run_fofa_collector
 from radar.collectors.hubs import expand_hub_target
+from radar.collectors.serpapi import run_serpapi_collector
 from radar.collectors.urlscan import search_urlscan
 from radar.core.budget import BudgetExceededError
 from radar.db.jobs import (
@@ -219,12 +222,28 @@ async def process_one_job(
                     max_queries=int(payload.get("max_queries", 10)),
                     freshness_override=payload.get("freshness"),
                 )
+            elif job.type == "collect_serpapi":
+                await run_serpapi_collector(
+                    session,
+                    max_queries=int(payload.get("max_queries", 5)),
+                    freshness_override=payload.get("freshness"),
+                )
             elif job.type == "collect_urlscan":
                 await search_urlscan(session)
             elif job.type == "collect_crtsh":
                 await run_crtsh_collector(session)
             elif job.type == "collect_feeds":
                 await run_feeds_collector(session)
+            elif job.type == "collect_fofa":
+                await run_fofa_collector(
+                    session,
+                    max_queries=int(payload.get("max_queries", 6)),
+                )
+            elif job.type == "collect_censys":
+                await run_censys_collector(
+                    session,
+                    max_queries=int(payload.get("max_queries", 6)),
+                )
 
             complete_job(session, job)
         except BudgetExceededError as exc:
@@ -334,6 +353,24 @@ def run_scheduler_daemon() -> None:
         "interval",
         hours=2,
         args=["collect_brave", {"kind": "collect_brave", "max_queries": 15}, 60],
+    )
+    sched.add_job(
+        _enqueue,
+        "interval",
+        hours=4,
+        args=["collect_serpapi", {"kind": "collect_serpapi", "max_queries": 5}, 60],
+    )
+    sched.add_job(
+        _enqueue,
+        "interval",
+        hours=6,
+        args=["collect_fofa", {"kind": "collect_fofa", "max_queries": 6}, 50],
+    )
+    sched.add_job(
+        _enqueue,
+        "interval",
+        hours=6,
+        args=["collect_censys", {"kind": "collect_censys", "max_queries": 6}, 50],
     )
     sched.add_job(_schedule_liveness_rechecks, "interval", hours=4)
     sched.add_job(_reclaim, "interval", minutes=5)

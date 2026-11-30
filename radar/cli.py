@@ -11,9 +11,12 @@ import sys
 import uvicorn
 
 from radar.collectors.brave import run_brave_collector
+from radar.collectors.censys import run_censys_collector
 from radar.collectors.crtsh import run_crtsh_collector
 from radar.collectors.feeds import run_feeds_collector
+from radar.collectors.fofa import run_fofa_collector
 from radar.collectors.pivots import harvest_hidden_links_from_existing
+from radar.collectors.serpapi import run_serpapi_collector
 from radar.collectors.urlscan import search_urlscan
 from radar.config import get_settings
 from radar.core.intake import ingest_sighting
@@ -29,9 +32,13 @@ from radar.workers.runner import run_scheduler_daemon, run_worker_loop
 WORKER_ROLE_MAP = {
     "all": [
         "enrich", "verify", "liveness", "classify", "hub_expand", "second_look",
-        "collect_brave", "collect_urlscan", "collect_crtsh", "collect_feeds",
+        "collect_brave", "collect_serpapi", "collect_urlscan", "collect_crtsh",
+        "collect_feeds", "collect_fofa", "collect_censys",
     ],
-    "collector": ["collect_brave", "collect_urlscan", "collect_crtsh", "collect_feeds", "hub_expand"],
+    "collector": [
+        "collect_brave", "collect_serpapi", "collect_urlscan", "collect_crtsh",
+        "collect_feeds", "collect_fofa", "collect_censys", "hub_expand",
+    ],
     "enricher": ["enrich"],
     # Browser container: no API keys, restricted DB role. Hands LLM work to the classifier.
     "verifier": ["verify", "liveness"],
@@ -65,7 +72,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("scheduler", help="Run the APScheduler collector/recheck scheduler")
 
     p_collect = sub.add_parser("collect", help="Run a single collector immediately")
-    p_collect.add_argument("name", choices=["brave", "urlscan", "crtsh", "feeds"])
+    p_collect.add_argument(
+        "name",
+        choices=["brave", "serpapi", "urlscan", "crtsh", "feeds", "fofa", "censys"],
+    )
     p_collect.add_argument("--max-queries", type=int, default=10)
     p_collect.add_argument("--freshness", default=None)
 
@@ -148,12 +158,18 @@ def main(argv: list[str] | None = None) -> None:
             with get_session() as s:
                 if args.name == "brave":
                     print(await run_brave_collector(s, max_queries=args.max_queries, freshness_override=args.freshness))
+                elif args.name == "serpapi":
+                    print(await run_serpapi_collector(s, max_queries=args.max_queries, freshness_override=args.freshness))
                 elif args.name == "urlscan":
                     print(await search_urlscan(s))
                 elif args.name == "crtsh":
                     print(await run_crtsh_collector(s))
                 elif args.name == "feeds":
                     print(await run_feeds_collector(s))
+                elif args.name == "fofa":
+                    print(await run_fofa_collector(s, max_queries=args.max_queries))
+                elif args.name == "censys":
+                    print(await run_censys_collector(s, max_queries=args.max_queries))
 
         asyncio.run(_run())
 

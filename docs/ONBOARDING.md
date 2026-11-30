@@ -48,7 +48,7 @@ flowchart TD
 | `migrate` | One-shot init (`radar init-db && radar apply-roles`): creates tables, loads `seeds/*.yaml`, and sets up the restricted `radar_verifier` DB role. |
 | `web` | FastAPI + Jinja2 UI on `127.0.0.1:8080` (reachable only via GCP IAP SSH tunnel). Also exposes `/api/internal/sighting` (token-protected) for `ctstream`. |
 | `scheduler` | APScheduler daemon that enqueues collector runs, liveness rechecks, and reference-list refreshes. |
-| `collector` | Worker running `brave`, `urlscan`, `crtsh`, `feeds`, and `hub_expand` jobs. |
+| `collector` | Worker running `brave`, `serpapi`, `urlscan`, `crtsh`, `feeds`, `fofa`, `censys`, and `hub_expand` jobs. |
 | `enricher` | Worker running passive DNS, RDAP/WHOIS, ASN, hosting-platform, and reference-list enrichment. |
 | `verifier` | **Isolated browser container** (Playwright Chromium): non-root, read-only rootfs, `/tmp` tmpfs, **no `.env` / no API keys**, restricted `radar_verifier` DB role. Saves gzipped HTML + viewport JPEG screenshots to `data/evidence/`. |
 | `classifier` | Holds LLM API keys. Runs DeepSeek first pass (`deepseek/deepseek-v4.1-flash:free` on SandBase, auto-fallback to `gemini-3.8-flash`) and human-approved `gemini-4-hydrogen` second looks. |
@@ -61,7 +61,7 @@ flowchart TD
 | Path | Responsibility |
 |---|---|
 | `radar/core/` | `normalize.py` (exact hackathon `event_key` dedup + slang/Unicode normalization), `safety.py` (Stage 0 safety gate + host rate limiter), `intake.py` (sighting ingestion + job enqueue), `budget.py` (hard Rp 500k cap enforcement). |
-| `radar/collectors/` | `brave.py`, `urlscan.py` (read-only search), `crtsh.py`, `feeds.py` (OpenPhish + URLhaus), `hubs.py` (heylink/linktr.ee/s.id expansion), `pivots.py` (favicon/simhash/analytics/redirect/hidden-HTML link pivots + `harvest_hidden_links_from_existing`), `dork_translator.py`. |
+| `radar/collectors/` | `brave.py`, `serpapi.py` (Google dorks, free monthly cap), `urlscan.py` (read-only search), `crtsh.py`, `feeds.py` (OpenPhish + URLhaus), `fofa.py` (title/favicon pivots, free cap), `censys.py` (Platform v3 PAT, free cap), `hubs.py` (heylink/linktr.ee/s.id expansion), `pivots.py` (favicon/simhash/analytics/redirect/hidden-HTML link pivots + `harvest_hidden_links_from_existing`), `dork_translator.py`. |
 | `radar/verify/` | `enrich.py`, `browser.py` (httpx probe + 3 Playwright profiles), `rules.py` (explainable G/L/F/H/N scoring), `visibility.py` (visible vs. hidden-only HTML analysis + hidden link/redirect extraction), `classifier.py` (DeepSeek + Gemini), `decision.py` (decision table, second-look pool, wave assignment, `reclassify_existing_waves`), `pipeline.py`. |
 | `radar/web/` | `app.py` (FastAPI routes), `export_service.py` (wave planning, 20-URL batching, write-up CSV), `templates/` (Jinja2 UI). |
 | `radar/db/` | `models.py` (SQLAlchemy 2.0 ORM), `session.py`, `jobs.py` (Postgres/SQLite job queue), `roles.py` (restricted `radar_verifier` grants), `seed.py`. |
@@ -147,7 +147,7 @@ On `/export`:
 4. Use **Write-up CSV** (`/export/writeup.csv`) and **Import Event Statuses** after judging.
 
 #### 6. Settings & Manual Collector Triggers (`/settings`)
-View/adjust provider caps, IDR exchange rate, or trigger a one-off `brave`, `urlscan`, `crtsh`, or `feeds` run.
+View/adjust provider caps, free-tier monthly API quotas (`serpapi`, `fofa`, `censys`), IDR exchange rate, or trigger a one-off `brave`, `serpapi`, `urlscan`, `crtsh`, `feeds`, `fofa`, or `censys` run.
 
 ---
 

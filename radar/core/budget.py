@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from radar.db.models import Budget, Setting
+from radar.db.models import ApiQuota, Budget, Setting, utcnow
 
 # USD per 1M tokens from DESIGN.md §6.5 (checked 28 Nov 2026)
 # Tuple: (standard_in, standard_out, cached_in, batch_in, batch_out)
@@ -311,3 +311,87 @@ def get_budget_summary(session: Session) -> dict[str, Any]:
         "items": items,
         "banners": banners,
     }
+
+
+def _current_month_period() -> str:
+    return utcnow().strftime("%Y-%m")
+
+
+def check_api_quota(
+    session: Session,
+    provider: str,
+    *,
+    monthly_limit: int,
+    units: int = 1,
+    period: str | None = None,
+) -> tuple[bool, str]:
+    """Check whether a free-tier monthly API quota still has room for `units` calls."""
+    if monthly_limit <= 0:
+        return (False, f"{provider} monthly quota limit is 0")
+    per = period or _current_month_period()
+    row = session.execute(
+        select(ApiQuota).where(ApiQuota.provider == provider, ApiQuota.period == per)
+    ).scalar_one_or_none()
+    used = row.used if row is not None else 0
+    if used + units > monthly_limit:
+        return (
+            False,
+            f"{provider} monthly free quota reached ({used}/{monthly_limit} for {per})",
+        )
+    return (True, "ok")
+
+
+def record_api_quota(
+    session: Session,
+    provider: str,
+    *,
+    monthly_limit: int,
+    units: int = 1,
+    period: str | None = None,
+) -> ApiQuota:
+    """Increment monthly free-tier API quota usage in `api_quota`."""
+    per = period or _current_month_period()
+    row = session.execute(
+        select(ApiQuota).where(ApiQuota.provider == provider, ApiQuota.period == per)
+    ).scalar_one_or_none()
+    if row is None:
+        row = ApiQuota(provider=provider, period=per, used=units, limit=monthly_limit)
+        session.add(row)
+    else:
+        row.used += units
+        row.limit = monthly_limit
+    session.flush()
+    return row
+
+
+def get_api_quota_summary(session: Session, *, period: str | None = None) -> list[dict[str, Any]]:
+    """Return current-month free-tier quota status for opt-in collectors (shown on /settings)."""
+    from radar.config import get_settings
+
+    settings = get_settings()
+    per = period or _current_month_period()
+    rows = {
+        r.provider: r
+        for r in session.execute(select(ApiQuota).where(ApiQuota.period == per)).scalars().all()
+    }
+    specs = (
+        ("serpapi", "SerpApi (Google dorks)", settings.serpapi_monthly_limit, bool(settings.serpapi_api_key)),
+        ("fofa", "FOFA (HTTP title / icon_hash)", settings.fofa_monthly_limit, bool(settings.fofa_key)),
+        ("censys", "Censys Platform v3", settings.censys_monthly_limit, bool(settings.censys_api_token)),
+    )
+    out: list[dict[str, Any]] = []
+    for provider, label, limit, configured in specs:
+        row = rows.get(provider)
+        used = row.used if row is not None else 0
+        out.append(
+            {
+                "provider": provider,
+                "label": label,
+                "period": per,
+                "used": used,
+                "limit": limit,
+                "remaining": max(limit - used, 0),
+                "configured": configured,
+            }
+        )
+    return out

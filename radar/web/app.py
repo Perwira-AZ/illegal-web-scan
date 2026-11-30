@@ -23,14 +23,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from radar.collectors.brave import run_brave_collector
+from radar.collectors.censys import run_censys_collector
 from radar.collectors.crtsh import run_crtsh_collector
 from radar.collectors.dork_translator import build_engine_links
 from radar.collectors.feeds import run_feeds_collector
+from radar.collectors.fofa import run_fofa_collector
+from radar.collectors.serpapi import run_serpapi_collector
 from radar.collectors.urlscan import search_urlscan
 from radar.config import get_settings
 from radar.core.budget import (
     BudgetExceededError,
     estimate_second_look_cost_usd,
+    get_api_quota_summary,
     get_budget_summary,
     update_provider_cap,
 )
@@ -735,10 +739,17 @@ def create_app(database_url: str | None = None) -> FastAPI:
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, msg: str = Query(""), db: Session = Depends(get_db)):
         budget = get_budget_summary(db)
+        api_quotas = get_api_quota_summary(db)
         return templates.TemplateResponse(
             request,
             "settings.html",
-            {"active": "settings", "badges": _nav_badges(db), "budget": budget, "msg": msg},
+            {
+                "active": "settings",
+                "badges": _nav_badges(db),
+                "budget": budget,
+                "api_quotas": api_quotas,
+                "msg": msg,
+            },
         )
 
     @app.post("/settings/budget")
@@ -766,6 +777,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
         if name == "brave":
             s = await run_brave_collector(db, max_queries=5)
             return JSONResponse({"collector": "brave", "queries": s.queries_executed, "new": s.new_targets, "error": s.error})
+        if name == "serpapi":
+            s = await run_serpapi_collector(db, max_queries=5)
+            return JSONResponse({"collector": "serpapi", "queries": s.queries_executed, "new": s.new_targets, "skipped_quota": s.skipped_quota, "error": s.error})
         if name == "urlscan":
             s = await search_urlscan(db)
             return JSONResponse({"collector": "urlscan", "queries": s.queries_executed, "new": s.new_targets, "error": s.error})
@@ -775,6 +789,12 @@ def create_app(database_url: str | None = None) -> FastAPI:
         if name == "feeds":
             s = await run_feeds_collector(db)
             return JSONResponse({"collector": "feeds", "matched": s.matched_id, "new": s.new_targets, "errors": s.errors})
+        if name == "fofa":
+            s = await run_fofa_collector(db, max_queries=6)
+            return JSONResponse({"collector": "fofa", "queries": s.queries_executed, "new": s.new_targets, "skipped_quota": s.skipped_quota, "error": s.error})
+        if name == "censys":
+            s = await run_censys_collector(db, max_queries=6)
+            return JSONResponse({"collector": "censys", "queries": s.queries_executed, "new": s.new_targets, "skipped_quota": s.skipped_quota, "error": s.error})
         raise HTTPException(404, f"Unknown collector: {name}")
 
     # --- Serve stored evidence screenshots safely ---

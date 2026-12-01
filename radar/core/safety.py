@@ -34,6 +34,12 @@ _BINARY_OR_DUMP_EXT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Static images/stylesheets/scripts/fonts are never submittable web pages — skip at intake
+_STATIC_WEB_ASSET_EXT_RE = re.compile(
+    r"\.(?:css|js|mjs|png|jpe?g|gif|svg|webp|ico|avif|woff2?|ttf|eot|otf|mp4|webm|mp3|wav)$",
+    re.IGNORECASE,
+)
+
 _LEGIT_LOGIN_PATH_RE = re.compile(
     r"(?:^|/)(?:wp-login\.php|administrator|sso|oauth|signin|login|portal/login|user/login)(?:/|$)",
     re.IGNORECASE,
@@ -134,7 +140,7 @@ def evaluate_safety_gate(
             reason="institutional root domain without injected path",
         )
 
-    # 6. Bio-link hub vendor corporate pages (e.g. blog.s.id, help.linktr.ee, bare s.id root)
+    # 6. Bio-link hub vendor corporate pages (e.g. blog.s.id, cdn.s.id, help.linktr.ee, bare s.id root)
     if norm.registered_domain in HUB_DOMAINS:
         if norm.subdomain in HUB_VENDOR_SUBDOMAINS or (not norm.subdomain and not path):
             return SafetyVerdict(
@@ -143,6 +149,15 @@ def evaluate_safety_gate(
                 do_not_submit=True,
                 reason=f"hub vendor corporate/root page ({norm.host})",
             )
+
+    # 7. Static web assets (images, CSS, JS, fonts, media) are never submittable pages
+    if path and _STATIC_WEB_ASSET_EXT_RE.search(path):
+        return SafetyVerdict(
+            allow_ingest=False,
+            do_not_fetch=True,
+            do_not_submit=True,
+            reason=f"static web asset URL: {path}",
+        )
 
     return SafetyVerdict(allow_ingest=True, do_not_fetch=False, do_not_submit=False)
 

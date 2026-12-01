@@ -118,9 +118,11 @@ def test_hub_expand_blocks_vendor_subdomains_and_recursion(db_session):
     from radar.core.intake import ingest_sighting
     from radar.db.models import Job
 
-    # Vendor corporate subdomains & bare hub root are excluded at Stage 0
+    # Vendor corporate subdomains, CDN image assets & bare hub root are excluded at Stage 0
     for vendor_url in (
         "https://blog.s.id/pl/post/2024/06/27/what-is-meant-by-s-id-user-community-4ea0t1q6t",
+        "https://cdn.s.id/images/d04bb763-c10e-4881-8c99-70e53377d3de_1080x1080.webp.jpeg",
+        "https://example-slot88.xyz/assets/banner.png",
         "https://help.linktr.ee/en/articles/123",
         "https://s.id/",
     ):

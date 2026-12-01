@@ -26,6 +26,7 @@ from radar.core.budget import (
     record_spend,
 )
 from radar.db.models import Classification, Fetch, Target
+from radar.verify.decision import has_illegal_lead
 from radar.verify.rules import RuleEvalResult
 
 logger = logging.getLogger("radar.classifier")
@@ -48,6 +49,11 @@ CategoryLiteral = Literal[
     "parked",
     "error_or_challenge",
 ]
+
+
+class FirstPassUnavailable(Exception):
+    """No free first-pass verdict right now (provider error, or only a paid model is configured).
+    Raised for rechecks so the job retries later instead of spending the Gemini budget."""
 
 
 class ClassifierVerdict(BaseModel):
@@ -136,7 +142,8 @@ def needs_first_pass_llm(target: Target, rule_result: RuleEvalResult) -> bool:
     """
     Per DESIGN.md §6.5:
     - Run on uncertain band (4-7).
-    - Run on every lending, fraud, and compromised-site candidate (score >= 4).
+    - Run on weak band whenever something points at the page (a collector label or any keyword
+      hit): the decision table won't reject such a page before the AI has seen it.
     - Run on any strong-band result whose profiles disagree (cloaking_detected).
     - SKIP strong-band judol that is judge_visible (saves Gemini budget!).
     """
@@ -150,15 +157,9 @@ def needs_first_pass_llm(target: Target, rule_result: RuleEvalResult) -> bool:
         return True
     if rule_result.band == "uncertain":
         return True
-    # Weak band: skip unless specific non-gambling category hints exist
-    return target.category in (
-        "illegal_lending",
-        "phishing",
-        "investment_fraud",
-        "compromised_site",
-        "adult",
-        "piracy",
-    )
+    # Weak band: the free first pass looks at anything a collector or a keyword pointed at;
+    # only pages nothing points at are rejected without it.
+    return has_illegal_lead(target, rule_result)
 
 
 class ClassifierProvider(Protocol):
@@ -466,10 +467,13 @@ async def run_classification(
     fallback_provider: ClassifierProvider | None = None,
     snippet_text: str = "",
     profile_diff_note: str = "",
+    allow_paid: bool = True,
 ) -> Classification:
     """
     Run first pass (DeepSeek V4.1 Flash via SandBase by default, with optional automatic fallback
     to `gemini-3.8-flash`) or approval-gated second look (`gemini-4-hydrogen`, thinking `medium`).
+    `allow_paid=False` (rechecks) uses the free first-pass model only: no Gemini fallback, and
+    `FirstPassUnavailable` if only a paid model is configured.
     HARD GUARDRAIL (§6.5.1): second_look refuses to run unless `target.second_look_status == 'approved'`.
     HARD GUARDRAIL (§13): paid calls refuse to run if their provider budget cap is exhausted.
     """
@@ -521,6 +525,8 @@ async def run_classification(
                 else settings.gemini_first_pass_thinking
             )
             if not is_free_model(model):
+                if not allow_paid:
+                    raise FirstPassUnavailable(f"{model} is a paid model")
                 est_cost = Decimal("0.0060") if mode == "standard" else Decimal("0.0030")
                 allowed, reason = check_budget_available(session, budget_provider, est_cost)
                 if not allowed:
@@ -529,7 +535,12 @@ async def run_classification(
                 prompt, fetch.screenshot_uri, model=model, thinking_level=thinking
             )
             # Optional fallback when caller supplies a fallback_provider (or in tests)
-            if resp.verdict is None and fallback_provider is not None and settings.first_pass_fallback_to_gemini:
+            if (
+                resp.verdict is None
+                and allow_paid
+                and fallback_provider is not None
+                and settings.first_pass_fallback_to_gemini
+            ):
                 fb_model = settings.gemini_first_pass_model
                 fb_est = Decimal("0.0060") if mode == "standard" else Decimal("0.0030")
                 allowed, _ = check_budget_available(session, budget_provider, fb_est)
@@ -550,6 +561,8 @@ async def run_classification(
         elif use_deepseek_primary:
             ds_model = settings.deepseek_model
             if not is_free_model(ds_model):
+                if not allow_paid:
+                    raise FirstPassUnavailable(f"{ds_model} is a paid model")
                 ds_est = Decimal("0.0020")
                 allowed, reason = check_budget_available(session, budget_provider, ds_est)
                 if not allowed:
@@ -566,6 +579,7 @@ async def run_classification(
             # Automatic fallback to gemini-3.8-flash if SandBase/DeepSeek fails or 429s
             if (
                 resp.verdict is None
+                and allow_paid
                 and settings.first_pass_fallback_to_gemini
                 and settings.gemini_api_key
             ):
@@ -585,6 +599,8 @@ async def run_classification(
                         thinking_level=settings.gemini_first_pass_thinking,
                     )
         else:
+            if not allow_paid:
+                raise FirstPassUnavailable("the free DeepSeek first pass isn't configured")
             model = settings.gemini_first_pass_model
             thinking = settings.gemini_first_pass_thinking
             est_cost = Decimal("0.0060") if mode == "standard" else Decimal("0.0030")

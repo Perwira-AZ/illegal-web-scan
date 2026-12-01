@@ -39,6 +39,10 @@ ILLEGAL_IN_SCOPE = {
 
 RECHECK_DELAYS_HOURS = (1, 6, 24, 72)
 
+# Row 14c: a weak keyword score plus a confident AI verdict is enough to approve judol. The bar is
+# higher than row 10's 0.85 because the keyword rules found little to back the AI up.
+WEAK_BAND_AUTO_VALID_CONFIDENCE = 0.90
+
 VALID_STATUSES = ("auto_valid", "manual_valid")
 HOLD_STATUSES = ("on_hold", "dead", "auto_rejected", "manual_rejected")
 # Categories whose illegal content can be hidden SEO spam. A phishing or pinjol page that also
@@ -81,6 +85,16 @@ _METHOD_LABELS = (
 )
 
 
+def has_illegal_lead(target: Target, rule_result: RuleEvalResult) -> bool:
+    """Something points at the page: a collector found it under an in-scope label (a gambling
+    dork, urlscan query, CT token, pivot) or at least one keyword rule fired.
+
+    Such a page is never rejected on its keyword score alone: a cloaked page, a page made of
+    images, or one using words our keyword list lacks all score low. The AI looks first.
+    """
+    return target.category in ILLEGAL_IN_SCOPE or any(s.weight > 0 for s in rule_result.signals)
+
+
 def evaluate_second_look_pool_triggers(
     target: Target,
     rule_result: RuleEvalResult,
@@ -106,6 +120,9 @@ def evaluate_second_look_pool_triggers(
     if first_pass.category is None:
         return []
     if rule_result.band == "stopped":
+        return []
+    # Cloaked: a stronger model would see the same clean page; a person checks it (row 14b)
+    if target.cloaking_detected:
         return []
     # Pure OJK / Bappebti license lookups need portal check, not a second LLM
     if first_pass.category == "illegal_lending" and rule_result.top_category == "illegal_lending":
@@ -929,16 +946,44 @@ def apply_decision_table(
     ):
         return _send_manual(["CONFLICT"])
 
-    # 15. Weak band + benign >= 0.80 -> auto_rejected (§6.6 row 10)
-    if rule_result.band == "weak" and (
-        latest_clf is None or (clf_cat in BENIGN_CATEGORIES and clf_conf >= 0.80)
+    # 14b. Cloaking: search engines, urlscan or the Google-referrer view saw illegal content that
+    #      our direct visit didn't. The AI only saw the clean version, so a person checks it.
+    if target.cloaking_detected:
+        return _send_manual(["CLOAKING"])
+
+    # 14c. Weak keyword score but the AI is sure it's judol (the page uses words our keyword list
+    #      lacks, or is mostly images). Needs more AI confidence than row 10.
+    if (
+        rule_result.band == "weak"
+        and latest_clf is not None
+        and clf_cat == "gambling"
+        and clf_in_scope
+        and clf_conf >= WEAK_BAND_AUTO_VALID_CONFIDENCE
+        and target.judge_visible is not False
     ):
-        target.category = clf_cat or "benign_other"
-        target.verification_status = "auto_rejected"
+        target.category = "gambling"
+        target.verification_status = "auto_valid"
         target.manual_checks = []
-        assign_dup_risk_and_wave(target)
+        _assign_wave()
         session.flush()
         return target
+
+    # 15. Weak keyword score -> auto_rejected (§6.6 row 10), but only when the AI saw the page and
+    #     called it benign, or when nothing at all pointed at the page. The keyword rules may
+    #     approve a page on their own (row 4), never reject one.
+    if rule_result.band == "weak":
+        ai_says_benign = latest_clf is not None and clf_cat in BENIGN_CATEGORIES and clf_conf >= 0.80
+        nothing_points_here = latest_clf is None and not has_illegal_lead(target, rule_result)
+        if ai_says_benign or nothing_points_here:
+            target.category = clf_cat or "benign_other"
+            target.verification_status = "auto_rejected"
+            target.manual_checks = []
+            assign_dup_risk_and_wave(target)
+            session.flush()
+            return target
+        if latest_clf is None:
+            # Something pointed at the page but the AI couldn't look (budget cap, provider off)
+            return _send_manual(["LOW_CONFIDENCE"])
 
     # 16. Fallback -> manual review
     checks = list(latest_clf.suggested_checks or []) if latest_clf else []

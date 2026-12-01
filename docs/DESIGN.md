@@ -544,6 +544,7 @@ Each fired signal stores its code, category, weight and an evidence snippet. The
 
 **When it runs:**
 - Every target in the uncertain band.
+- Every weak-band target that something points at: a collector found it under an in-scope label (a gambling dork, urlscan query, CT token, pivot), or at least one keyword rule fired. The keyword rules may approve a page on their own, never reject one.
 - Every lending, fraud and compromised-site candidate.
 - Any strong-band result whose profiles disagree.
 
@@ -772,7 +773,11 @@ While a target is `awaiting_second_look`, the table isn't applied.
 | Lending with strong L signals, otherwise | In scope | `needs_manual`, with evidence pre-filled | `LICENSE_OJK_LENDING` |
 | Investment, task scam or other scam | In scope | `needs_manual` | `LICENSE_INVESTMENT` or `SCAM_PATTERN` |
 | Any strong band | Benign or low confidence | `needs_manual` | `CONFLICT` |
+| Cloaking detected (urlscan, a search snippet or the Google-referrer view saw illegal content; the direct visit didn't) | Any, including benign | `needs_manual` (never pooled) | `CLOAKING` |
+| Weak band | In-scope gambling, confidence ≥ 0.90 | `auto_valid` | None |
 | Weak band | Benign, confidence ≥ 0.8 | `auto_rejected` | None |
+| Weak band, nothing points at the page (no collector label, no keyword hit) | Skipped | `auto_rejected` | None |
+| Weak band, something points at the page | Couldn't run (budget cap, provider down) | `needs_manual` | `LOW_CONFIDENCE` |
 | Challenge page or datacenter block | n/a | `needs_manual` | `BOT_CHALLENGE` |
 | Parked or empty | n/a | `pending_recheck` (+1 h, +6 h, +24 h, +72 h), then `dead` | None |
 | Out-of-scope category | n/a | `on_hold` | `OUT_OF_SCOPE` |

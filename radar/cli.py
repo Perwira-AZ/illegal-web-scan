@@ -26,6 +26,7 @@ from radar.db.session import get_session, init_db
 from radar.verify.decision import reclassify_existing_waves
 from radar.verify.enrich import enrich_target
 from radar.verify.pipeline import verify_target
+from radar.verify.recheck import recheck_rejected_targets
 from radar.web.export_service import generate_writeup_csv
 from radar.workers.runner import run_scheduler_daemon, run_worker_loop
 
@@ -115,6 +116,21 @@ def main(argv: list[str] | None = None) -> None:
     )
     p_harvest.add_argument(
         "--limit", type=int, default=None, help="Maximum number of parent targets to scan"
+    )
+
+    p_recheck = sub.add_parser(
+        "recheck-rejected",
+        help=(
+            "Give auto-rejected pages the AI never judged (keyword-score rejections, cloaked "
+            "pages) a free first pass, then apply today's decision rules"
+        ),
+    )
+    p_recheck.add_argument("--dry-run", action="store_true", help="List what would be queued; change nothing")
+    p_recheck.add_argument(
+        "--csv",
+        metavar="PATH",
+        default=None,
+        help="Write one row per auto-rejected target to PATH ('-' for stdout; the summary then goes to stderr)",
     )
 
     args = parser.parse_args(argv)
@@ -214,8 +230,19 @@ def main(argv: list[str] | None = None) -> None:
                 s.rollback()  # belt and braces: a preview must never write
         out = sys.stderr if args.csv == "-" else sys.stdout
         if args.csv:
-            _write_reclassify_csv(result["rows"], args.csv)
+            _write_rows_csv(result["rows"], args.csv)
         _print_reclassify_summary(result, out=out, csv_path=args.csv)
+
+    elif args.cmd == "recheck-rejected":
+        init_db()
+        with get_session() as s:
+            result = recheck_rejected_targets(s, dry_run=args.dry_run)
+            if args.dry_run:
+                s.rollback()  # a preview must never write
+        out = sys.stderr if args.csv == "-" else sys.stdout
+        if args.csv:
+            _write_rows_csv(result["rows"], args.csv)
+        _print_recheck_summary(result, out=out, csv_path=args.csv)
 
     elif args.cmd == "harvest-hidden-links":
         init_db()
@@ -238,7 +265,7 @@ def _csv_safe(value: object) -> object:
     return value
 
 
-def _write_reclassify_csv(rows: list[dict], path: str) -> None:
+def _write_rows_csv(rows: list[dict], path: str) -> None:
     fields = list(rows[0]) if rows else ["id", "url", "change"]
     fh = sys.stdout if path == "-" else open(path, "w", encoding="utf-8", newline="")
     try:
@@ -332,6 +359,32 @@ def _print_harvest_summary(result: dict) -> None:
                 f"  #{item['parent_id']} [{item['kind']} / {method}] "
                 f"{item['url']}  (from {item['parent_url']})"
             )
+
+
+def _print_recheck_summary(result: dict, *, out, csv_path: str | None) -> None:
+    counts = result["counts"]
+    queued = sum(v for k, v in counts.items() if k.startswith("recheck:"))
+    left = sum(v for k, v in counts.items() if k.startswith("skip:"))
+    label = "DRY RUN, nothing queued" if result["dry_run"] else "APPLIED"
+
+    def say(text: str = "") -> None:
+        print(text, file=out)
+
+    say(f"[{label}] Checked {result['scanned']} auto-rejected targets.")
+    say(f"  {'Would recheck' if result['dry_run'] else 'Queued for recheck'}: {queued}")
+    for key, n in sorted(counts.items()):
+        if key.startswith("recheck:"):
+            say(f"    {n:>6}  {key.split(':', 1)[1]}")
+    say(f"  Left as rejected: {left}")
+    for key, n in sorted(counts.items()):
+        if key.startswith("skip:"):
+            say(f"    {n:>6}  {key.split(':', 1)[1]}")
+    if queued and not result["dry_run"]:
+        say()
+        say("The classifier works through these after new pages (lower priority). Each one ends")
+        say("as auto_valid, needs_manual (cloaked or unsure) or auto_rejected (the AI says benign).")
+    if not csv_path and result["rows"]:
+        say("Rerun with --csv report.csv to list every target.")
 
 
 if __name__ == "__main__":

@@ -62,6 +62,13 @@ sudo docker compose exec web radar reclassify-waves
 ```
 Only pages whose illegal content is hidden in the HTML (hidden elements, or only in `<title>`/meta) go to Wave 3. A page that redirects visitors to another site is judged by where they land, so a doorway that forwards to a gambling site stays in its bulk wave. Pages the check can't decide stay where they are and are marked in the CSV.
 
+**Rechecking auto-rejected pages.** The keyword rules may approve a page on their own but never reject one that a collector labelled or a keyword pointed at: the free DeepSeek first pass looks first, and cloaked pages go to a person. Pages rejected before this rule existed can get that look now (free first pass only; it never spends the Gemini budget):
+```bash
+sudo docker compose exec web radar recheck-rejected --dry-run
+sudo docker compose exec web radar recheck-rejected
+```
+It rechecks pages rejected on their keyword score alone and cloaked pages. Pages the AI already called benign, licensed lenders and anything a reviewer rejected stay as they are.
+
 **Harvesting hidden HTML links as new entries.** Newly verified targets automatically extract hidden gambling/piracy `<a href>`/`<iframe>` links and client-side redirect destinations (`meta refresh`, JS `location`, `atob()`) and queue them through the normal intake + Stage 0 safety gate. To backfill links from HTML already saved on disk:
 ```bash
 sudo docker compose exec web radar harvest-hidden-links --dry-run

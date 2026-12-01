@@ -22,7 +22,12 @@ from radar.verify.browser import (
     is_safety_blocked,
     quick_http_probe,
 )
-from radar.verify.classifier import ClassifierProvider, needs_first_pass_llm, run_classification
+from radar.verify.classifier import (
+    ClassifierProvider,
+    FirstPassUnavailable,
+    needs_first_pass_llm,
+    run_classification,
+)
 from radar.verify.decision import apply_decision_table
 from radar.verify.rules import evaluate_rules
 
@@ -243,12 +248,20 @@ async def classify_target(
     fetch_id: int | None,
     *,
     llm_provider: ClassifierProvider | None = None,
+    recheck: bool = False,
 ) -> Target:
     """
     Classifier-container half of verification: first pass on the fetch the verifier chose,
     then the decision table, second-look pooling and pivots.
+
+    `recheck=True` (`radar recheck-rejected`) gives an auto-rejected page the AI look it never
+    had. It uses the free first pass only and raises `FirstPassUnavailable` when that has no
+    verdict, so the job retries later and the page stays rejected meanwhile.
     """
-    if target.do_not_fetch or target.verification_status in SETTLED_STATUSES + ("on_hold",):
+    if target.do_not_fetch:
+        return target
+    settled = target.verification_status in SETTLED_STATUSES + ("on_hold",)
+    if settled and not (recheck and target.verification_status == "auto_rejected"):
         return target
     fetch = session.get(Fetch, fetch_id) if fetch_id else None
     if fetch is None or fetch.target_id != target.id:
@@ -278,11 +291,20 @@ async def classify_target(
             pass_type="first_pass",
             provider=llm_provider,
             snippet_text=snippet_text,
+            allow_paid=not recheck,
         )
     except BudgetExceededError:
         clf = None
+    if recheck and clf is not None and clf.category is None and not _safety_blocked(clf):
+        raise FirstPassUnavailable(clf.summary or "the first pass returned no verdict")
     _decide_and_pivot(session, target, rule_res, clf, fetch, snippet_text)
     return target
+
+
+def _safety_blocked(clf: Classification) -> bool:
+    """The model refused on purpose (a verdict in itself), as opposed to an API error."""
+    finish = (clf.finish_reason or "").upper()
+    return bool(clf.block_reason) or any(b in finish for b in ("SAFETY", "PROHIBITED", "RECITATION"))
 
 
 async def refresh_evidence(session: Session, target: Target, *, use_browser: bool) -> Fetch | None:

@@ -202,7 +202,9 @@ async def process_one_job(
 
             elif job.type == "classify":
                 if target is not None:
-                    await classify_target(session, target, payload.get("fetch_id"))
+                    await classify_target(
+                        session, target, payload.get("fetch_id"), recheck=bool(payload.get("recheck"))
+                    )
 
             elif job.type == "liveness":
                 if target is not None and target.verification_status in SETTLED_STATUSES:

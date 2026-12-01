@@ -40,6 +40,14 @@ _STATIC_WEB_ASSET_EXT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Corporate / utility paths on bio-link hub root domains (e.g. beacons.ai/i/blog/..., s.id/docapi)
+_HUB_VENDOR_PATH_RE = re.compile(
+    r"^/(?:i|s|cdn-cgi|blog|help|docs|support|about|terms|privacy|privacy-policy|pricing|plans"
+    r"|login|signin|signup|register|auth|account|dashboard|contact|faq|careers|press|legal"
+    r"|report-violation|docapi|docap|nwsltr|api|assets|static)(?:/|$)",
+    re.IGNORECASE,
+)
+
 _LEGIT_LOGIN_PATH_RE = re.compile(
     r"(?:^|/)(?:wp-login\.php|administrator|sso|oauth|signin|login|portal/login|user/login)(?:/|$)",
     re.IGNORECASE,
@@ -140,14 +148,17 @@ def evaluate_safety_gate(
             reason="institutional root domain without injected path",
         )
 
-    # 6. Bio-link hub vendor corporate pages (e.g. blog.s.id, cdn.s.id, help.linktr.ee, bare s.id root)
+    # 6. Bio-link hub vendor corporate pages (e.g. blog.s.id, cdn.s.id, beacons.ai/i/..., bare s.id root)
     if norm.registered_domain in HUB_DOMAINS:
-        if norm.subdomain in HUB_VENDOR_SUBDOMAINS or (not norm.subdomain and not path):
+        if (
+            norm.subdomain in HUB_VENDOR_SUBDOMAINS
+            or (not norm.subdomain and (not path or _HUB_VENDOR_PATH_RE.search(path)))
+        ):
             return SafetyVerdict(
                 allow_ingest=False,
                 do_not_fetch=True,
                 do_not_submit=True,
-                reason=f"hub vendor corporate/root page ({norm.host})",
+                reason=f"hub vendor corporate/root page ({norm.host}{path})",
             )
 
     # 7. Static web assets (images, CSS, JS, fonts, media) are never submittable pages

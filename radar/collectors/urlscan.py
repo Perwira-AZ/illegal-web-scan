@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import httpx
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from radar.config import get_settings
 from radar.core.intake import ingest_sighting
-from radar.db.models import CollectorRun, utcnow
+from radar.core.normalize import HUB_DOMAINS, INSTITUTIONAL_ID_SUFFIXES, PLATFORM_SUFFIXES
+from radar.db.models import CollectorRun, Target, utcnow
 
 URLSCAN_SEARCH_URL = "https://urlscan.io/api/v1/search/"
+DEFAULT_URLSCAN_MAX_PER_HOST = 5
 
 DEFAULT_URLSCAN_QUERIES: list[tuple[str, str, str]] = [
     (
@@ -60,16 +64,38 @@ class UrlscanRunSummary:
     error: str | None = None
 
 
+def _extract_norm_host(url: str) -> str:
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def _is_host_cap_exempt(host: str) -> bool:
+    """Institutional domains (separate compromised paths) and multi-tenant shared hosts."""
+    if not host:
+        return True
+    if host in HUB_DOMAINS or host in PLATFORM_SUFFIXES:
+        return True
+    return any(host.endswith(sfx) for sfx in INSTITUTIONAL_ID_SUFFIXES)
+
+
 async def search_urlscan(
     session: Session,
     queries: list[tuple[str, str, str]] | None = None,
     *,
     size: int = 100,
+    max_per_host: int = DEFAULT_URLSCAN_MAX_PER_HOST,
     http_client: httpx.AsyncClient | None = None,
 ) -> UrlscanRunSummary:
     """
     Search existing public urlscan.io scans passively.
     Guardrail (§4.4): strictly read-only GET /api/v1/search/. Never POST /api/v1/scan/.
+    Caps non-institutional hosts at `max_per_host` targets in the database so single-host
+    doorway farms cannot spray dozens of paths into the verify queue.
     """
     settings = get_settings()
     summary = UrlscanRunSummary()
@@ -77,7 +103,7 @@ async def search_urlscan(
 
     run = CollectorRun(
         collector="urlscan",
-        params={"query_count": len(qlist), "size": size},
+        params={"query_count": len(qlist), "size": size, "max_per_host": max_per_host},
         status="running",
     )
     session.add(run)
@@ -87,6 +113,7 @@ async def search_urlscan(
     if settings.urlscan_api_key:
         headers["API-Key"] = settings.urlscan_api_key
 
+    host_counts: dict[str, int] = {}
     own_client = http_client is None
     client = http_client or httpx.AsyncClient(timeout=25.0)
     try:
@@ -109,6 +136,19 @@ async def search_urlscan(
                 url = page.get("url") or task.get("url") or ""
                 if not url:
                     continue
+
+                host = _extract_norm_host(url)
+                if max_per_host > 0 and not _is_host_cap_exempt(host):
+                    if host not in host_counts:
+                        host_counts[host] = (
+                            session.execute(
+                                select(func.count(Target.id)).where(Target.host == host)
+                            ).scalar()
+                            or 0
+                        )
+                    if host_counts[host] >= max_per_host:
+                        continue
+
                 summary.results_seen += 1
                 res = ingest_sighting(
                     session,
@@ -128,6 +168,8 @@ async def search_urlscan(
                 )
                 if res.status == "created":
                     summary.new_targets += 1
+                    if host and host in host_counts:
+                        host_counts[host] += 1
 
         run.status = "done"
         run.found = summary.results_seen

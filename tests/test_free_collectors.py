@@ -298,3 +298,57 @@ def test_settings_page_and_manual_collector_endpoints(tmp_path):
         assert body["collector"] == name
         assert body["queries"] == 0
         assert "not configured" in (body["error"] or "")
+
+
+@pytest.mark.asyncio
+async def test_urlscan_caps_single_host_path_spraying_across_runs(db_session):
+    from radar.collectors.urlscan import search_urlscan
+
+    results_batch = (
+        [
+            {"_id": f"m{i}", "page": {"url": f"https://maduratotologin.com/satelit-reff1/site{i}.com", "title": "Slot"}}
+            for i in range(1, 9)
+        ]
+        + [
+            {"_id": f"k{i}", "page": {"url": f"https://kampus-contoh.ac.id/ojs/slot-{i}", "title": "Slot Gacor"}}
+            for i in range(1, 7)
+        ]
+        + [
+            {"_id": f"p{i}", "page": {"url": f"https://judol-site-{i}.pages.dev/", "title": "Slot Gacor"}}
+            for i in range(1, 5)
+        ]
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"results": results_batch})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        s1 = await search_urlscan(
+            db_session,
+            queries=[("test_q", "page.title:Slot", "gambling")],
+            max_per_host=3,
+            http_client=client,
+        )
+        # Second run with new paths on the same sprayed host must still respect DB count cap
+        results_batch.append(
+            {"_id": "m99", "page": {"url": "https://maduratotologin.com/satelit-reff1/site99.com", "title": "Slot"}}
+        )
+        s2 = await search_urlscan(
+            db_session,
+            queries=[("test_q", "page.title:Slot", "gambling")],
+            max_per_host=3,
+            http_client=client,
+        )
+
+    assert s1.new_targets == 3 + 6 + 4  # 3 capped on maduratotologin + 6 .ac.id + 4 pages.dev
+    assert s2.new_targets == 0  # site99 skipped because DB already has 3 for maduratotologin.com
+
+    madura = db_session.execute(
+        select(Target).where(Target.host == "maduratotologin.com")
+    ).scalars().all()
+    assert len(madura) == 3
+
+    kampus = db_session.execute(
+        select(Target).where(Target.host == "kampus-contoh.ac.id")
+    ).scalars().all()
+    assert len(kampus) == 6

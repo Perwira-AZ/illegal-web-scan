@@ -118,28 +118,37 @@ def test_hub_expand_blocks_vendor_subdomains_and_recursion(db_session):
     from radar.core.intake import ingest_sighting
     from radar.db.models import Job
 
-    # Vendor corporate subdomains, CDN image assets & bare hub root are excluded at Stage 0
+    # Vendor corporate subdomains, vendor paths, CDN image assets & bare hub root are excluded at Stage 0
     for vendor_url in (
         "https://blog.s.id/pl/post/2024/06/27/what-is-meant-by-s-id-user-community-4ea0t1q6t",
         "https://cdn.s.id/images/d04bb763-c10e-4881-8c99-70e53377d3de_1080x1080.webp.jpeg",
         "https://example-slot88.xyz/assets/banner.png",
         "https://help.linktr.ee/en/articles/123",
+        "https://help.beacons.ai/en/articles/4806401",
+        "https://beacons.ai/i/blog/how-to-get-verified-on-twitter",
+        "https://beacons.ai/i/privacy-policy",
+        "https://beacons.ai/cdn-cgi/l/email-protection",
+        "https://s.id/docapi",
+        "https://s.id/nwsltr",
+        "https://linktr.ee/s/pricing",
         "https://s.id/",
     ):
         res = ingest_sighting(db_session, vendor_url, collector="hub_expand")
-        assert res.status == "skipped_excluded"
+        assert res.status == "skipped_excluded", f"expected excluded: {vendor_url}"
 
-    # Real user hub profile is allowed as hub_page
+    # Real user hub profiles are still allowed as hub_page
     user_hub = ingest_sighting(db_session, "https://s.id/slotgacor88", collector="brave")
     assert user_hub.status == "created"
+    beacons_user = ingest_sighting(db_session, "https://beacons.ai/slotgacor88", collector="brave")
+    assert beacons_user.status == "created"
     hub_jobs = db_session.execute(select(Job).where(Job.type == "hub_expand")).scalars().all()
-    assert len(hub_jobs) == 1
+    assert len(hub_jobs) == 2
 
     # A hub link discovered BY hub_expand must NOT enqueue recursive hub_expand jobs
     nested_hub = ingest_sighting(db_session, "https://linktr.ee/nested-slot88", collector="hub_expand")
     assert nested_hub.status == "created"
     hub_jobs_after = db_session.execute(select(Job).where(Job.type == "hub_expand")).scalars().all()
-    assert len(hub_jobs_after) == 1  # no recursive hub_expand!
+    assert len(hub_jobs_after) == 2  # no recursive hub_expand!
 
     # extract_hub_outbound_urls skips s.id / blog.s.id / other hubs / static assets with query
     html = """

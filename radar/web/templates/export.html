@@ -5,19 +5,44 @@
   <h2>Wave Planner &amp; Submission Export</h2>
   <a href="/export/writeup.csv" class="btn btn-primary">Download Write-up CSV</a>
 </div>
-<p class="muted">Bulk submission limit: 20 links per batch (3s apart). Pooled (<code>awaiting_second_look</code>) and <code>do_not_submit</code> targets are strictly excluded.</p>
+<p class="muted">Bulk submission limit: 20 links per batch (3s apart). Pooled (<code>awaiting_second_look</code>), <code>do_not_submit</code>, and non-live targets (<code>redirected_clean</code>, <code>cleaned</code>, <code>dead</code>, <code>parked</code>, <code>error</code>) are excluded by default.</p>
 
 {% if msg %}<div class="alert alert-success">{{ msg }}</div>{% endif %}
+
+{% set nl_qs = '&include_non_live=1' if include_non_live else '' %}
+{% set nl_only_qs = '?include_non_live=1' if include_non_live else '' %}
+
+{% if plan.non_live_total > 0 %}
+<div class="alert alert-warning row" style="justify-content: space-between;">
+  <div>
+    {% if include_non_live %}
+      <strong>Showing {{ plan.non_live_total }} non-live target{{ 's' if plan.non_live_total != 1 else '' }}</strong> in this view
+      ({% for st, cnt in plan.non_live_counts.items() %}<code>{{ st }}</code>: {{ cnt }}{% if not loop.last %}, {% endif %}{% endfor %}).
+      Verify before submitting!
+    {% else %}
+      <strong>{{ plan.non_live_excluded }} valid target{{ 's' if plan.non_live_excluded != 1 else '' }} held back</strong> by liveness check
+      ({% for st, cnt in plan.non_live_counts.items() %}<code>{{ st }}</code>: {{ cnt }}{% if not loop.last %}, {% endif %}{% endfor %}).
+    {% endif %}
+  </div>
+  <div>
+    {% if include_non_live %}
+      <a class="btn" href="/export{% if wave_filter %}?wave={{ wave_filter }}{% endif %}">Hide non-live targets</a>
+    {% else %}
+      <a class="btn btn-amber" href="/export?{% if wave_filter %}wave={{ wave_filter }}&{% endif %}include_non_live=1">Inspect non-live targets</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 
 <div class="card">
   <div class="row">
     <span>Filter Wave:</span>
-    <a class="btn {{ 'btn-primary' if not wave_filter else '' }}" href="/export">Core Ready W1–W3 ({{ plan.wave_counts.core }})</a>
-    <a class="btn {{ 'btn-primary' if wave_filter == '1' else '' }}" href="/export?wave=1">Wave 1: High Dup ({{ plan.wave_counts['1'] }})</a>
-    <a class="btn {{ 'btn-primary' if wave_filter == '2' else '' }}" href="/export?wave=2">Wave 2: Low Dup ({{ plan.wave_counts['2'] }})</a>
-    <a class="btn {{ 'btn-primary' if wave_filter == '3' else '' }}" href="/export?wave=3">Wave 3: Singles w/ Notes ({{ plan.wave_counts['3'] }})</a>
-    <a class="btn {{ 'btn-amber' if wave_filter == '4' else '' }}" href="/export?wave=4">Wave 4: Adult &amp; Piracy ({{ plan.wave_counts['4'] }})</a>
-    <a class="btn {{ 'btn-primary' if wave_filter == 'all' else '' }}" href="/export?wave=all">All W1–W4 ({{ plan.wave_counts.all }})</a>
+    <a class="btn {{ 'btn-primary' if not wave_filter else '' }}" href="/export{{ nl_only_qs }}">Core Ready W1–W3 ({{ plan.wave_counts.core }})</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == '1' else '' }}" href="/export?wave=1{{ nl_qs }}">Wave 1: High Dup ({{ plan.wave_counts['1'] }})</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == '2' else '' }}" href="/export?wave=2{{ nl_qs }}">Wave 2: Low Dup ({{ plan.wave_counts['2'] }})</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == '3' else '' }}" href="/export?wave=3{{ nl_qs }}">Wave 3: Singles w/ Notes ({{ plan.wave_counts['3'] }})</a>
+    <a class="btn {{ 'btn-amber' if wave_filter == '4' else '' }}" href="/export?wave=4{{ nl_qs }}">Wave 4: Adult &amp; Piracy ({{ plan.wave_counts['4'] }})</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == 'all' else '' }}" href="/export?wave=all{{ nl_qs }}">All W1–W4 ({{ plan.wave_counts.all }})</a>
   </div>
 </div>
 
@@ -42,13 +67,24 @@
     <details style="margin-top: 8px;">
       <summary class="muted" style="cursor: pointer;">Inspect URLs &amp; Notes ({{ batch|length }})</summary>
       <table style="margin-top: 6px;">
-        <thead><tr><th>URL</th><th>Category</th><th>Wave</th><th>140-char Note / Summary</th></tr></thead>
+        <thead><tr><th>URL</th><th>Category</th><th>Wave</th><th>Liveness</th><th>140-char Note / Summary</th></tr></thead>
         <tbody>
           {% for t in batch %}
           <tr>
             <td class="mono"><a href="/targets/{{ t.id }}?status=all&wave={{ t.wave or '' }}">{{ t.submit_url }}</a></td>
             <td>{{ t.category or '-' }}</td>
             <td>W{{ t.wave or '-' }}</td>
+            <td>
+              {% if t.liveness in ('redirected_clean', 'cleaned', 'dead', 'parked', 'error') %}
+                <span class="badge badge-red">{{ t.liveness }}</span>
+              {% elif t.liveness == 'challenge' %}
+                <span class="badge badge-amber">{{ t.liveness }}</span>
+              {% elif t.liveness == 'live' %}
+                <span class="badge badge-green">live</span>
+              {% else %}
+                <span class="muted">{{ t.liveness or 'unknown' }}</span>
+              {% endif %}
+            </td>
             <td class="muted">{{ t.submission_note or t.evidence_summary or '(no note)' }}</td>
           </tr>
           {% endfor %}
@@ -64,12 +100,23 @@
 <div class="card">
   <h3 style="margin-top: 0;">Single Entries with 140-char Indonesian Notes ({{ plan.single_count }})</h3>
   <table>
-    <thead><tr><th>URL</th><th>Category</th><th>140-char Note</th><th>Action</th></tr></thead>
+    <thead><tr><th>URL</th><th>Category</th><th>Liveness</th><th>140-char Note</th><th>Action</th></tr></thead>
     <tbody>
       {% for t in plan.singles %}
       <tr>
         <td class="mono"><a href="/targets/{{ t.id }}?status=all&wave=3">{{ t.submit_url }}</a></td>
         <td>{{ t.category or '-' }}</td>
+        <td>
+          {% if t.liveness in ('redirected_clean', 'cleaned', 'dead', 'parked', 'error') %}
+            <span class="badge badge-red">{{ t.liveness }}</span>
+          {% elif t.liveness == 'challenge' %}
+            <span class="badge badge-amber">{{ t.liveness }}</span>
+          {% elif t.liveness == 'live' %}
+            <span class="badge badge-green">live</span>
+          {% else %}
+            <span class="muted">{{ t.liveness or 'unknown' }}</span>
+          {% endif %}
+        </td>
         <td>{{ t.submission_note or '(no note — edit on detail page)' }}</td>
         <td>
           <form method="post" action="/export/batch/create">
@@ -81,7 +128,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="4" class="muted">No single-entry targets pending.</td></tr>
+      <tr><td colspan="5" class="muted">No single-entry targets pending.</td></tr>
       {% endfor %}
     </tbody>
   </table>

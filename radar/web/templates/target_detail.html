@@ -10,6 +10,13 @@
   </div>
   <div class="row">
     <span class="badge badge-blue">{{ target.verification_status }}</span>
+    {% if target.liveness in ('redirected_clean', 'cleaned', 'dead', 'parked', 'error') %}
+      <span class="badge badge-red">{{ target.liveness }}</span>
+    {% elif target.liveness == 'live' %}
+      <span class="badge badge-green">live</span>
+    {% elif target.liveness == 'challenge' %}
+      <span class="badge badge-amber">challenge</span>
+    {% endif %}
     {% if target.do_not_fetch %}<span class="badge badge-red">DO NOT FETCH</span>{% endif %}
     {% if target.cloaking_detected %}<span class="badge badge-amber">CLOAKING</span>{% endif %}
     <a class="btn" href="{{ back_url }}">{{ back_label }}</a>

@@ -890,12 +890,19 @@ def create_app(database_url: str | None = None) -> FastAPI:
     def export_page(
         request: Request,
         wave: str = Query(""),
+        include_non_live: str = Query(""),
         msg: str = Query(""),
         db: Session = Depends(get_db),
     ):
         wave_int = int(wave) if wave.isdigit() else None
         include_ap = wave == "all"
-        plan = build_wave_plan(db, wave=wave_int, include_adult_piracy=include_ap)
+        show_non_live = include_non_live == "1"
+        plan = build_wave_plan(
+            db,
+            wave=wave_int,
+            include_adult_piracy=include_ap,
+            exclude_non_live=not show_non_live,
+        )
         saved_batches = (
             db.execute(select(SubmissionBatch).order_by(SubmissionBatch.created_at.desc()).limit(30))
             .scalars()
@@ -910,6 +917,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "badges": _nav_badges(db),
                 "plan": plan,
                 "wave_filter": wave,
+                "include_non_live": show_non_live,
                 "saved_batches": saved_batches,
                 "stats": stats,
                 "msg": msg,

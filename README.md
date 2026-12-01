@@ -75,6 +75,13 @@ sudo docker compose exec web radar harvest-hidden-links --dry-run
 sudo docker compose exec web radar harvest-hidden-links
 ```
 
+**Pre-submission liveness & redirect decay check (`*.pages.dev`).** Liveness rechecks detect dead pages (`404`/`410`/`5xx`/Cloudflare takedowns), redirects to legal/clean sites (`redirected_clean`), and same-site pages whose illegal content disappeared (`cleaned`), without overwriting manual verdicts. `/export` holds non-live targets back by default (with an inspect toggle). The `scheduler` automatically enqueues a priority (`priority=95`) `*.pages.dev` preflight recheck at **Fri 4 Dec 2026 18:00 WIB** (6 hours before submission opens). To preview or trigger it manually at any time:
+```bash
+sudo docker compose exec web radar preflight-check --dry-run
+sudo docker compose exec web radar preflight-check --enqueue       # queue priority-95 jobs for verifier
+sudo docker compose exec web radar preflight-check --all --enqueue # all valid unsubmitted targets
+```
+
 **Container roles:**
 - `verifier` loads the hostile pages. It has no API keys and uses a database role that can't change budgets, settings or reviews.
 - `classifier` holds the LLM keys and runs the DeepSeek first pass and the approved Gemini second looks.

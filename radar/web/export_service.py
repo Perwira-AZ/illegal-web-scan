@@ -19,6 +19,9 @@ MAX_BULK_BATCH_SIZE = 20
 
 CORE_WAVES = (1, 2, 3)
 EXPORTABLE_WAVES = (1, 2, 3, 4)
+# Targets whose latest liveness probe confirmed they are dead, parked, errored, redirected to a
+# clean/legal site, or stripped of illegal content. Excluded from default export batches.
+NON_LIVE_EXPORT_STATUSES = ("dead", "error", "parked", "redirected_clean", "cleaned")
 
 
 def get_exportable_targets(
@@ -26,10 +29,13 @@ def get_exportable_targets(
     *,
     wave: int | None = None,
     waves: tuple[int, ...] | list[int] | None = None,
+    exclude_non_live: bool = True,
 ) -> list[Target]:
     """
     Return valid, unsubmitted, non-pooled targets that pass the event format validator (§5 & §9).
     Pooled (`awaiting_second_look`), `do_not_submit`, and Hold (wave 5) targets are NEVER exported.
+    When `exclude_non_live=True` (default), targets marked dead/parked/error/redirected_clean/cleaned
+    by a liveness check are held back so dead or cleaned URLs don't waste hackathon submissions.
     """
     stmt = (
         select(Target)
@@ -52,6 +58,8 @@ def get_exportable_targets(
 
     valid: list[Target] = []
     for t in candidates:
+        if exclude_non_live and (t.liveness or "unknown") in NON_LIVE_EXPORT_STATUSES:
+            continue
         if t.wave is None:
             assign_dup_risk_and_wave(t, session=session)
         if t.wave not in allowed_waves:
@@ -67,14 +75,27 @@ def build_wave_plan(
     *,
     wave: int | None = None,
     include_adult_piracy: bool = False,
+    exclude_non_live: bool = True,
 ) -> dict[str, Any]:
     """
     Group exportable targets into bulk batches of <=20 and single-entry items with notes.
     When `wave` is None:
       - `include_adult_piracy=False` (default): Core waves 1-3 only (excludes Wave 4 Adult & Piracy).
       - `include_adult_piracy=True`: All exportable waves 1-4.
+    When `exclude_non_live=True` (default), targets with `liveness` in `NON_LIVE_EXPORT_STATUSES`
+    are excluded from ready batches/singles and reported via `non_live_excluded` / `non_live_counts`.
     """
-    all_valid = get_exportable_targets(session, waves=EXPORTABLE_WAVES)
+    all_candidates = get_exportable_targets(
+        session, waves=EXPORTABLE_WAVES, exclude_non_live=False
+    )
+    non_live_all = [
+        t for t in all_candidates if (t.liveness or "unknown") in NON_LIVE_EXPORT_STATUSES
+    ]
+    live_all = [
+        t for t in all_candidates if (t.liveness or "unknown") not in NON_LIVE_EXPORT_STATUSES
+    ]
+    all_valid = live_all if exclude_non_live else all_candidates
+
     wave_counts: dict[str, int] = {
         "core": sum(1 for t in all_valid if t.wave in CORE_WAVES),
         "1": sum(1 for t in all_valid if t.wave == 1),
@@ -86,10 +107,15 @@ def build_wave_plan(
 
     if wave is not None:
         targets = [t for t in all_valid if t.wave == wave]
+        scope_non_live = [t for t in non_live_all if t.wave == wave]
     elif include_adult_piracy:
         targets = all_valid
+        scope_non_live = non_live_all
     else:
         targets = [t for t in all_valid if t.wave in CORE_WAVES]
+        scope_non_live = [t for t in non_live_all if t.wave in CORE_WAVES]
+
+    non_live_counts = dict(sorted(Counter(t.liveness for t in scope_non_live).items()))
 
     bulk_targets: list[Target] = []
     single_targets: list[Target] = []
@@ -110,6 +136,10 @@ def build_wave_plan(
         "batches": batches,
         "singles": single_targets,
         "wave_counts": wave_counts,
+        "non_live_excluded": len(scope_non_live) if exclude_non_live else 0,
+        "non_live_total": len(scope_non_live),
+        "non_live_counts": non_live_counts,
+        "include_non_live": not exclude_non_live,
     }
 
 

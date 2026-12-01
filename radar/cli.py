@@ -7,6 +7,7 @@ import asyncio
 import csv
 import logging
 import sys
+from collections import Counter
 
 import uvicorn
 
@@ -25,9 +26,16 @@ from radar.db.seed import seed_all
 from radar.db.session import get_session, init_db
 from radar.verify.decision import reclassify_existing_waves
 from radar.verify.enrich import enrich_target
-from radar.verify.pipeline import verify_target
+from radar.verify.pipeline import (
+    PREFLIGHT_JOB_PRIORITY,
+    HostDailyCapReached,
+    check_liveness,
+    enqueue_preflight_liveness,
+    query_preflight_targets,
+    verify_target,
+)
 from radar.verify.recheck import recheck_rejected_targets
-from radar.web.export_service import generate_writeup_csv
+from radar.web.export_service import NON_LIVE_EXPORT_STATUSES, generate_writeup_csv
 from radar.workers.runner import run_scheduler_daemon, run_worker_loop
 
 WORKER_ROLE_MAP = {
@@ -131,6 +139,36 @@ def main(argv: list[str] | None = None) -> None:
         metavar="PATH",
         default=None,
         help="Write one row per auto-rejected target to PATH ('-' for stdout; the summary then goes to stderr)",
+    )
+
+    p_preflight = sub.add_parser(
+        "preflight-check",
+        help=(
+            "Re-probe valid unsubmitted *.pages.dev targets (or --all) to catch redirects to "
+            "legal sites, cleaned pages, and 404/takedowns before submission"
+        ),
+    )
+    p_preflight.add_argument(
+        "--all",
+        action="store_true",
+        dest="all_targets",
+        help="Check all valid unsubmitted targets instead of *.pages.dev only",
+    )
+    p_preflight.add_argument(
+        "--enqueue",
+        action="store_true",
+        help="Enqueue high-priority liveness jobs for the verifier worker instead of probing inline",
+    )
+    p_preflight.add_argument(
+        "--priority",
+        type=int,
+        default=PREFLIGHT_JOB_PRIORITY,
+        help=f"Job priority when used with --enqueue (default: {PREFLIGHT_JOB_PRIORITY})",
+    )
+    p_preflight.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview how many targets match without probing or modifying the database",
     )
 
     args = parser.parse_args(argv)
@@ -253,6 +291,62 @@ def main(argv: list[str] | None = None) -> None:
             if args.dry_run:
                 s.rollback()  # belt and braces: a preview must never write
         _print_harvest_summary(result)
+
+    elif args.cmd == "preflight-check":
+        init_db()
+        pages_dev_only = not args.all_targets
+        scope_label = "*.pages.dev" if pages_dev_only else "all valid unsubmitted"
+        if args.enqueue or args.dry_run:
+            with get_session() as s:
+                if args.enqueue:
+                    res = enqueue_preflight_liveness(
+                        s,
+                        pages_dev_only=pages_dev_only,
+                        priority=args.priority,
+                        dry_run=args.dry_run,
+                    )
+                    if args.dry_run:
+                        s.rollback()
+                    _print_preflight_enqueue_summary(res)
+                else:
+                    matched = query_preflight_targets(s, pages_dev_only=pages_dev_only)
+                    s.rollback()
+                    print(
+                        f"[DRY RUN, nothing changed] Matched {len(matched)} {scope_label} target(s)."
+                    )
+                    for t in matched[:15]:
+                        print(f"  #{t.id} [{t.liveness or 'unknown'}] {t.submit_url}")
+                    if len(matched) > 15:
+                        print(f"  ... and {len(matched) - 15} more")
+        else:
+            async def _run_preflight_inline() -> None:
+                counts: Counter[str] = Counter()
+                flagged: list[tuple[int, str, str]] = []
+                with get_session() as s:
+                    targets = query_preflight_targets(s, pages_dev_only=pages_dev_only)
+                    total = len(targets)
+                    for t in targets:
+                        try:
+                            await check_liveness(s, t)
+                        except HostDailyCapReached:
+                            counts["deferred_daily_cap"] += 1
+                            continue
+                        status = t.liveness or "unknown"
+                        counts[status] += 1
+                        if status in NON_LIVE_EXPORT_STATUSES:
+                            flagged.append((t.id, status, t.submit_url))
+                        s.commit()
+                print(f"[APPLIED] Probed {total} {scope_label} target(s).")
+                for st, cnt in sorted(counts.items()):
+                    print(f"  {cnt:>5}  {st}")
+                if flagged:
+                    print(f"\nHeld back from /export ({len(flagged)}):")
+                    for tid, st, url in flagged[:30]:
+                        print(f"  #{tid} [{st}] {url}")
+                    if len(flagged) > 30:
+                        print(f"  ... and {len(flagged) - 30} more")
+
+            asyncio.run(_run_preflight_inline())
 
 
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -385,6 +479,19 @@ def _print_recheck_summary(result: dict, *, out, csv_path: str | None) -> None:
         say("as auto_valid, needs_manual (cloaked or unsure) or auto_rejected (the AI says benign).")
     if not csv_path and result["rows"]:
         say("Rerun with --csv report.csv to list every target.")
+
+
+def _print_preflight_enqueue_summary(result: dict) -> None:
+    label = "DRY RUN, nothing queued" if result["dry_run"] else "APPLIED"
+    scope = "*.pages.dev" if result["scope"] == "pages.dev" else "all valid unsubmitted"
+    print(
+        f"[{label}] Preflight liveness ({scope}, priority={result['priority']}): "
+        f"{result['matched']} target(s) matched."
+    )
+    if not result["dry_run"]:
+        print(f"  Newly queued:         {result['enqueued']}")
+        print(f"  Priority-boosted:     {result['boosted']}")
+        print(f"  Already queued/busy:  {result['already_queued']}")
 
 
 if __name__ == "__main__":

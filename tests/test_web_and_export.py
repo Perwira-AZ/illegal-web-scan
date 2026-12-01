@@ -418,3 +418,87 @@ def test_target_detail_and_decide_follow_active_review_filter_and_sort(tmp_path)
     assert r_w3.status_code == 200
     assert f"/targets/{tid_w3}?" in r_w3.text
     assert f"/targets/{tid_w2}?" not in r_w3.text
+
+
+def test_pool_review_next_target_stays_in_filtered_second_look_pool(tmp_path):
+    import html
+    from decimal import Decimal
+
+    from radar.db.models import Target
+    from radar.db.session import get_session
+
+    db_url = f"sqlite:///{tmp_path / 'pool_next.db'}"
+    app = create_app(database_url=db_url)
+    client = TestClient(app)
+
+    def _make_target(url: str, **fields) -> int:
+        r = client.post("/api/internal/sighting", json={"raw_url": url, "collector": "brave"})
+        tid = r.json()["target_id"]
+        with get_session(db_url) as s:
+            t = s.get(Target, tid)
+            for k, v in fields.items():
+                setattr(t, k, v)
+        return tid
+
+    # High-priority needs_manual distractor (must NEVER be picked when reviewing from /pool)
+    tid_manual = _make_target(
+        "https://manual-distractor.xyz",
+        verification_status="needs_manual",
+        manual_priority=99,
+    )
+    # Pooled item with different reason (must NOT be picked when filtered by SL_LOW_CONF)
+    tid_other_reason = _make_target(
+        "https://pool-fraud.xyz",
+        verification_status="awaiting_second_look",
+        second_look_status="pooled",
+        second_look_reasons=["SL_FRAUD_REVIEW"],
+        rule_score=Decimal("8"),
+    )
+    # Two matching pooled items (ordered by rule_score desc: p1=7, p2=5)
+    tid_p1 = _make_target(
+        "https://pool-low-1.xyz",
+        verification_status="awaiting_second_look",
+        second_look_status="pooled",
+        second_look_reasons=["SL_LOW_CONF"],
+        rule_score=Decimal("7"),
+    )
+    tid_p2 = _make_target(
+        "https://pool-low-2.xyz",
+        verification_status="awaiting_second_look",
+        second_look_status="pooled",
+        second_look_reasons=["SL_LOW_CONF"],
+        rule_score=Decimal("5"),
+    )
+
+    # 1) /pool passes from_pool=1 and active pool filters onto target links
+    r_pool = client.get("/pool?reason=SL_LOW_CONF&min_score=4")
+    assert r_pool.status_code == 200
+    pool_html = html.unescape(r_pool.text)
+    assert f"/targets/{tid_p1}?from_pool=1&reason=SL_LOW_CONF&min_score=4.0" in pool_html
+    assert "pool-fraud.xyz" not in pool_html
+
+    # 2) Opening p1 from /pool sets next_id = p2 (not manual distractor, not other reason)
+    r_det = client.get(f"/targets/{tid_p1}?from_pool=1&reason=SL_LOW_CONF&min_score=4")
+    assert r_det.status_code == 200
+    det_html = html.unescape(r_det.text)
+    assert "← Back to Pool" in det_html
+    assert 'href="/pool?reason=SL_LOW_CONF&min_score=4.0"' in det_html
+    assert f'name="next_id" value="{tid_p2}"' in det_html
+    assert f'href="/targets/{tid_p2}?from_pool=1&reason=SL_LOW_CONF&min_score=4.0"' in det_html
+    assert f"/targets/{tid_manual}" not in det_html
+    assert f"/targets/{tid_other_reason}" not in det_html
+
+    # 3) Deciding p1 redirects straight to p2 inside the same filtered pool
+    r_dec = client.post(
+        f"/targets/{tid_p1}/decide",
+        data={
+            "decision": "valid",
+            "next_id": str(tid_p2),
+            "q_from_pool": "1",
+            "q_reason": "SL_LOW_CONF",
+            "q_min_score": "4.0",
+        },
+        follow_redirects=False,
+    )
+    assert r_dec.status_code == 303
+    assert r_dec.headers["location"] == f"/targets/{tid_p2}?from_pool=1&reason=SL_LOW_CONF&min_score=4.0"

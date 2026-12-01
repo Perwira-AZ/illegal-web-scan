@@ -290,22 +290,19 @@ def create_app(database_url: str | None = None) -> FastAPI:
         return RedirectResponse("/dorks", status_code=303)
 
     # --- Second-Look Pool (Approval Gate §6.5.1 & §7.3) ---
-    @app.get("/pool", response_class=HTMLResponse)
-    def pool_page(
-        request: Request,
-        reason: str = Query(""),
-        category: str = Query(""),
-        min_score: float = Query(0.0),
-        error: str = Query(""),
-        db: Session = Depends(get_db),
-    ):
+    def _query_pool_targets(
+        db: Session,
+        *,
+        reason: str = "",
+        category: str = "",
+        min_score: float = 0.0,
+    ) -> list[Target]:
         stmt = (
             select(Target)
             .where(Target.second_look_status == "pooled")
-            .order_by(Target.rule_score.desc(), Target.second_look_pooled_at.asc())
+            .order_by(Target.rule_score.desc(), Target.second_look_pooled_at.asc(), Target.id.asc())
         )
         targets = db.execute(stmt).scalars().all()
-
         filtered: list[Target] = []
         for t in targets:
             if reason and reason not in (t.second_look_reasons or []):
@@ -315,6 +312,37 @@ def create_app(database_url: str | None = None) -> FastAPI:
             if float(t.rule_score or 0) < min_score:
                 continue
             filtered.append(t)
+        return filtered
+
+    def _build_pool_qs(
+        *,
+        reason: str = "",
+        category: str = "",
+        min_score: float = 0.0,
+        include_flag: bool = True,
+    ) -> str:
+        params: dict[str, Any] = {}
+        if include_flag:
+            params["from_pool"] = "1"
+        if reason:
+            params["reason"] = reason
+        if category:
+            params["category"] = category
+        if min_score:
+            params["min_score"] = min_score
+        return "?" + urlencode(params) if params else ""
+
+    @app.get("/pool", response_class=HTMLResponse)
+    def pool_page(
+        request: Request,
+        reason: str = Query(""),
+        category: str = Query(""),
+        min_score: float = Query(0.0),
+        error: str = Query(""),
+        db: Session = Depends(get_db),
+    ):
+        filtered = _query_pool_targets(db, reason=reason, category=category, min_score=min_score)
+        pool_qs = _build_pool_qs(reason=reason, category=category, min_score=min_score)
 
         # Attach latest fetch thumbnail and first-pass classification
         items = []
@@ -354,6 +382,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "reason_filter": reason,
                 "category_filter": category,
                 "min_score": min_score,
+                "pool_qs": pool_qs,
                 "error_msg": error,
             },
         )
@@ -624,6 +653,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
         wave: str = Query(""),
         sort: str = Query("prio_desc"),
         per_page: int = Query(50, ge=10, le=200),
+        from_pool: str = Query(""),
+        reason: str = Query(""),
+        min_score: float = Query(0.0),
         db: Session = Depends(get_db),
     ):
         if sort not in _REVIEW_SORTS:
@@ -672,27 +704,39 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 portal_links.extend(mct.portal_links)
 
         cluster = db.get(Cluster, target.cluster_id) if target.cluster_id else None
-        queue = _query_review_targets(
-            db,
-            status=status,
-            check=check,
-            category=category,
-            source=source,
-            cluster_id=cluster_id,
-            wave=wave,
-            sort=sort,
-        )
+        in_pool_mode = from_pool == "1"
+        if in_pool_mode:
+            queue = _query_pool_targets(db, reason=reason, category=category, min_score=min_score)
+            queue_qs = _build_pool_qs(reason=reason, category=category, min_score=min_score)
+            back_url = "/pool" + _build_pool_qs(
+                reason=reason, category=category, min_score=min_score, include_flag=False
+            )
+            back_label = "← Back to Pool"
+        else:
+            queue = _query_review_targets(
+                db,
+                status=status,
+                check=check,
+                category=category,
+                source=source,
+                cluster_id=cluster_id,
+                wave=wave,
+                sort=sort,
+            )
+            queue_qs = _build_queue_qs(
+                status=status,
+                check=check,
+                category=category,
+                source=source,
+                cluster_id=cluster_id,
+                wave=wave,
+                sort=sort,
+                per_page=per_page,
+            )
+            back_url = f"/review{queue_qs}"
+            back_label = "← Back to Queue"
+
         next_target_id = _pick_next_target_id(queue, target.id)
-        queue_qs = _build_queue_qs(
-            status=status,
-            check=check,
-            category=category,
-            source=source,
-            cluster_id=cluster_id,
-            wave=wave,
-            sort=sort,
-            per_page=per_page,
-        )
         queue_filters = {
             "status": status,
             "check": check,
@@ -702,13 +746,16 @@ def create_app(database_url: str | None = None) -> FastAPI:
             "wave": wave,
             "sort": sort,
             "per_page": per_page,
+            "from_pool": "1" if in_pool_mode else "",
+            "reason": reason,
+            "min_score": min_score,
         }
 
         return templates.TemplateResponse(
             request,
             "target_detail.html",
             {
-                "active": "review",
+                "active": "pool" if in_pool_mode else "review",
                 "badges": _nav_badges(db),
                 "target": target,
                 "fetches": fetches,
@@ -721,6 +768,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "next_target_id": next_target_id,
                 "queue_qs": queue_qs,
                 "queue_filters": queue_filters,
+                "back_url": back_url,
+                "back_label": back_label,
             },
         )
 
@@ -741,6 +790,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
         q_wave: str = Form(""),
         q_sort: str = Form("prio_desc"),
         q_per_page: int = Form(50),
+        q_from_pool: str = Form(""),
+        q_reason: str = Form(""),
+        q_min_score: float = Form(0.0),
         db: Session = Depends(get_db),
     ):
         target = db.get(Target, target_id)
@@ -763,27 +815,40 @@ def create_app(database_url: str | None = None) -> FastAPI:
             category=category or None,
         )
 
-        # Keep the active filter/sort queue when advancing to the next target
-        queue_qs = _build_queue_qs(
-            status=q_status,
-            check=q_check,
-            category=q_category,
-            source=q_source,
-            cluster_id=q_cluster_id,
-            wave=q_wave,
-            sort=q_sort,
-            per_page=q_per_page,
-        )
-        remaining = _query_review_targets(
-            db,
-            status=q_status,
-            check=q_check,
-            category=q_category,
-            source=q_source,
-            cluster_id=q_cluster_id,
-            wave=q_wave,
-            sort=q_sort,
-        )
+        # Keep the active queue (either Second-Look Pool or filtered Review Queue)
+        if q_from_pool == "1":
+            queue_qs = _build_pool_qs(
+                reason=q_reason,
+                category=q_category,
+                min_score=q_min_score,
+            )
+            remaining = _query_pool_targets(
+                db,
+                reason=q_reason,
+                category=q_category,
+                min_score=q_min_score,
+            )
+        else:
+            queue_qs = _build_queue_qs(
+                status=q_status,
+                check=q_check,
+                category=q_category,
+                source=q_source,
+                cluster_id=q_cluster_id,
+                wave=q_wave,
+                sort=q_sort,
+                per_page=q_per_page,
+            )
+            remaining = _query_review_targets(
+                db,
+                status=q_status,
+                check=q_check,
+                category=q_category,
+                source=q_source,
+                cluster_id=q_cluster_id,
+                wave=q_wave,
+                sort=q_sort,
+            )
         remaining_ids = {t.id for t in remaining}
         chosen_next: int | None = None
         if next_id.isdigit() and int(next_id) in remaining_ids:

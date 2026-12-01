@@ -12,7 +12,7 @@
     <span class="badge badge-blue">{{ target.verification_status }}</span>
     {% if target.do_not_fetch %}<span class="badge badge-red">DO NOT FETCH</span>{% endif %}
     {% if target.cloaking_detected %}<span class="badge badge-amber">CLOAKING</span>{% endif %}
-    <a class="btn" href="/review{{ queue_qs }}">← Back to Queue</a>
+    <a class="btn" href="{{ back_url }}">{{ back_label }}</a>
     {% if next_target_id %}<a class="btn" href="/targets/{{ next_target_id }}{{ queue_qs }}">Next →</a>{% endif %}
   </div>
 </div>
@@ -44,6 +44,9 @@
     <input type="hidden" name="q_wave" value="{{ queue_filters.wave }}">
     <input type="hidden" name="q_sort" value="{{ queue_filters.sort }}">
     <input type="hidden" name="q_per_page" value="{{ queue_filters.per_page }}">
+    <input type="hidden" name="q_from_pool" value="{{ queue_filters.from_pool }}">
+    <input type="hidden" name="q_reason" value="{{ queue_filters.reason }}">
+    <input type="hidden" name="q_min_score" value="{{ queue_filters.min_score }}">
     <div class="grid grid-2" style="margin-bottom: 10px;">
       <div>
         <label class="muted">Category</label><br>

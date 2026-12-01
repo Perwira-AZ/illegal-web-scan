@@ -64,7 +64,7 @@
         <tr>
           <td><input type="checkbox" name="target_ids" value="{{ it.target.id }}" class="pool-cb" onchange="updateSel()"></td>
           <td>
-            <a class="mono" href="/targets/{{ it.target.id }}">{{ it.target.submit_url }}</a>
+            <a class="mono" href="/targets/{{ it.target.id }}{{ pool_qs }}">{{ it.target.submit_url }}</a>
             <div class="muted">{{ it.target.target_type }} · {{ it.target.first_source }}</div>
           </td>
           <td>

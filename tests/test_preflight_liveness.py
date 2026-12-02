@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import html as html_lib
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import httpx
 import pytest
 import respx
-from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -27,13 +26,6 @@ from radar.verify.pipeline import (
 )
 from radar.web.app import create_app
 from radar.web.export_service import build_wave_plan
-from radar.workers.runner import (
-    PREFLIGHT_MISFIRE_GRACE_S,
-    SUBMISSION_PREFLIGHT_WIB,
-    WIB,
-    register_preflight_job,
-    run_preflight_liveness_job,
-)
 
 CLEAN_LONG_HTML = (
     "<html><head><title>Kopi Nusantara Roastery</title></head>"
@@ -372,36 +364,6 @@ def test_enqueue_preflight_liveness_filters_boosts_and_prioritizes(db_session):
     assert res_all["scope"] == "all"
     assert res_all["matched"] == 3
     assert res_all["enqueued"] == 1
-
-
-def test_register_preflight_job_schedules_6h_before_submission_and_skips_after(tmp_path):
-    sched = BackgroundScheduler(timezone="Asia/Jakarta")
-    db_url = f"sqlite:///{tmp_path / 'sched_preflight.db'}"
-    init_db(db_url)
-    with get_session(db_url) as s:
-        seed_all(s)
-        _valid_target(s, "https://sched-test.xyz/")
-
-    before = datetime(2026, 12, 2, 12, 0, 0, tzinfo=WIB)
-    assert register_preflight_job(sched, now=before, database_url=db_url) is True
-    job = sched.get_job("submission_preflight_liveness")
-    assert job is not None
-    assert job.trigger.run_date == SUBMISSION_PREFLIGHT_WIB
-    assert job.trigger.run_date == datetime(2026, 12, 4, 18, 0, 0, tzinfo=WIB)
-    assert job.misfire_grace_time == PREFLIGHT_MISFIRE_GRACE_S
-
-    # Execute the callback directly to confirm it enqueues priority-95 liveness jobs
-    summary = run_preflight_liveness_job(database_url=db_url)
-    assert summary["matched"] == 1 and summary["enqueued"] == 1
-    with get_session(db_url) as s:
-        queued = s.execute(select(Job).where(Job.type == "liveness")).scalar_one()
-        assert queued.priority == PREFLIGHT_JOB_PRIORITY
-
-    # After the grace window passes, registration returns False
-    sched2 = BackgroundScheduler(timezone="Asia/Jakarta")
-    after = datetime(2026, 12, 4, 19, 30, 0, tzinfo=WIB)
-    assert register_preflight_job(sched2, now=after, database_url=db_url) is False
-    assert sched2.get_job("submission_preflight_liveness") is None
 
 
 # --- /export filtering & inspect toggle ---------------------------------------------------------

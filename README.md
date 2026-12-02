@@ -75,7 +75,7 @@ sudo docker compose exec web radar harvest-hidden-links --dry-run
 sudo docker compose exec web radar harvest-hidden-links
 ```
 
-**Pre-submission liveness & redirect decay check.** Liveness rechecks detect dead pages (`404`/`410`/`5xx`/platform takedowns), redirects to legal/clean sites (`redirected_clean`), and same-site pages whose illegal content disappeared (`cleaned`), without overwriting manual verdicts. `/export` holds non-live targets back by default (with an inspect toggle), and ephemeral `*.pages.dev` deployments are excluded at Stage 0 intake. The `scheduler` automatically enqueues a priority (`priority=95`) preflight liveness sweep for all valid unsubmitted targets at **Fri 4 Dec 2026 18:00 WIB** (6 hours before submission opens). To preview or trigger it manually at any time:
+**Pre-submission liveness & redirect decay check.** Liveness rechecks detect dead pages (`404`/`410`/`5xx`/platform takedowns), redirects to legal/clean sites (`redirected_clean`), and same-site pages whose illegal content disappeared (`cleaned`), without overwriting manual verdicts. `/export` holds non-live targets back by default (with an inspect toggle), and ephemeral `*.pages.dev` deployments are excluded at Stage 0 intake. To run an on-demand priority liveness sweep manually at any time:
 ```bash
 sudo docker compose exec web radar preflight-check --dry-run
 sudo docker compose exec web radar preflight-check --enqueue

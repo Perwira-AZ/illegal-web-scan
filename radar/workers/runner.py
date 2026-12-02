@@ -7,8 +7,7 @@ import logging
 import socket
 import time
 import uuid
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,12 +38,10 @@ from radar.verify.decision import (
 )
 from radar.verify.enrich import enrich_target
 from radar.verify.pipeline import (
-    PREFLIGHT_JOB_PRIORITY,
     SETTLED_STATUSES,
     HostDailyCapReached,
     check_liveness,
     classify_target,
-    enqueue_preflight_liveness,
     liveness_retry_delay,
     refresh_evidence,
     verify_target,
@@ -54,10 +51,6 @@ from radar.verify.rules import evaluate_rules
 logger = logging.getLogger("radar.worker")
 
 RECLAIM_EVERY_S = 120.0
-WIB = ZoneInfo("Asia/Jakarta")
-# 6 hours before hackathon submission opens (Sat 5 Dec 2026 00:00 WIB -> Fri 4 Dec 2026 18:00 WIB)
-SUBMISSION_PREFLIGHT_WIB = datetime(2026, 12, 4, 18, 0, 0, tzinfo=WIB)
-PREFLIGHT_MISFIRE_GRACE_S = 3600
 
 
 def _latest_fetch(session: Session, target_id: int) -> Fetch | None:
@@ -315,54 +308,6 @@ async def run_worker_loop(
             await asyncio.sleep(poll_interval_s)
 
 
-def run_preflight_liveness_job(database_url: str | None = None) -> dict:
-    """Enqueue priority-95 liveness rechecks for all valid unsubmitted targets."""
-    with get_session(database_url) as s:
-        res = enqueue_preflight_liveness(
-            s, host_suffix=None, priority=PREFLIGHT_JOB_PRIORITY, dry_run=False
-        )
-    logger.info(
-        "Preflight liveness queued (priority=%d): matched=%d enqueued=%d boosted=%d already_queued=%d",
-        res["priority"],
-        res["matched"],
-        res["enqueued"],
-        res["boosted"],
-        res["already_queued"],
-    )
-    return res
-
-
-def register_preflight_job(
-    sched,
-    *,
-    now: datetime | None = None,
-    run_at: datetime = SUBMISSION_PREFLIGHT_WIB,
-    database_url: str | None = None,
-) -> bool:
-    """Register the one-shot 4 Dec 18:00 WIB priority preflight job if still upcoming/within grace."""
-    current = now or datetime.now(WIB)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=WIB)
-    if current > run_at + timedelta(seconds=PREFLIGHT_MISFIRE_GRACE_S):
-        logger.info("Skipping past pre-submission preflight window (%s)", run_at.isoformat())
-        return False
-    sched.add_job(
-        run_preflight_liveness_job,
-        "date",
-        run_date=run_at,
-        id="submission_preflight_liveness",
-        replace_existing=True,
-        misfire_grace_time=PREFLIGHT_MISFIRE_GRACE_S,
-        kwargs={"database_url": database_url},
-    )
-    logger.info(
-        "Scheduled pre-submission priority preflight liveness at %s (priority=%d)",
-        run_at.isoformat(),
-        PREFLIGHT_JOB_PRIORITY,
-    )
-    return True
-
-
 def run_scheduler_daemon() -> None:
     """APScheduler loop enqueuing collector & 12h liveness recheck jobs (§3.1 & §6.7)."""
     from apscheduler.schedulers.blocking import BlockingScheduler
@@ -431,7 +376,6 @@ def run_scheduler_daemon() -> None:
     )
     sched.add_job(_schedule_liveness_rechecks, "interval", hours=4)
     sched.add_job(_reclaim, "interval", minutes=5)
-    register_preflight_job(sched)
 
     logger.info("Radar scheduler started (Asia/Jakarta)")
     sched.start()

@@ -138,6 +138,8 @@ def _seed_dorks(session: Session, path: Path) -> int:
                 )
             )
             n += 1
+        elif "enabled" in row:
+            existing.enabled = bool(row["enabled"])
     return n
 
 

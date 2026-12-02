@@ -593,7 +593,7 @@ async def check_liveness(
 def query_preflight_targets(
     session: Session,
     *,
-    pages_dev_only: bool = True,
+    host_suffix: str | None = None,
 ) -> list[Target]:
     """Return valid, unsubmitted, fetchable targets eligible for preflight liveness checks."""
     stmt = (
@@ -606,9 +606,12 @@ def query_preflight_targets(
         )
         .order_by(Target.priority.desc(), Target.id.asc())
     )
-    if pages_dev_only:
+    suffix = (host_suffix or "").strip().lower().lstrip(".")
+    if suffix:
         stmt = stmt.where(
-            (Target.hosting_platform == "pages.dev") | Target.host.like("%.pages.dev")
+            (Target.hosting_platform == suffix)
+            | (Target.host == suffix)
+            | Target.host.like(f"%.{suffix}")
         )
     return list(session.execute(stmt).scalars().all())
 
@@ -616,20 +619,22 @@ def query_preflight_targets(
 def enqueue_preflight_liveness(
     session: Session,
     *,
-    pages_dev_only: bool = True,
+    host_suffix: str | None = None,
     priority: int = PREFLIGHT_JOB_PRIORITY,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Queue high-priority liveness jobs for valid unsubmitted targets (default: *.pages.dev).
+    """Queue high-priority liveness jobs for valid unsubmitted targets (optionally filtered by host suffix).
 
     If a lower-priority liveness job is already queued for a target, bumps its priority and
     resets any future `run_after` so preflight checks jump straight to the front of the queue.
     """
-    targets = query_preflight_targets(session, pages_dev_only=pages_dev_only)
+    suffix = (host_suffix or "").strip().lower().lstrip(".") or None
+    targets = query_preflight_targets(session, host_suffix=suffix)
+    scope = suffix or "all"
     if dry_run:
         return {
             "dry_run": True,
-            "scope": "pages.dev" if pages_dev_only else "all",
+            "scope": scope,
             "priority": priority,
             "matched": len(targets),
             "enqueued": 0,
@@ -689,7 +694,7 @@ def enqueue_preflight_liveness(
     session.flush()
     return {
         "dry_run": False,
-        "scope": "pages.dev" if pages_dev_only else "all",
+        "scope": scope,
         "priority": priority,
         "matched": len(targets),
         "enqueued": enqueued,

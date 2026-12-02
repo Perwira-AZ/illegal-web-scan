@@ -359,8 +359,8 @@ def test_redirect_to_an_unknown_site_is_left_for_a_person(db_session, evidence):
     [
         # http -> https://www. on the same site is not a redirect to somewhere else
         ("https://tokoroti-contoh.co.id/", "https://www.tokoroti-contoh.co.id/home", 3),
-        # one pages.dev project sending visitors to another is
-        ("https://doorway-contoh.pages.dev/", "https://jerukbet-landing.pages.dev/", 2),
+        # one vercel.app project sending visitors to another is
+        ("https://doorway-contoh.vercel.app/", "https://jerukbet-landing.vercel.app/", 2),
     ],
 )
 def test_redirects_are_compared_by_site(db_session, evidence, url, final_url, expected_wave):

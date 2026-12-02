@@ -119,7 +119,7 @@ async def test_brave_collector_respects_budget_and_pagination(db_session, monkey
                             "web": {
                                 "results": [
                                     {
-                                        "url": "https://slotgacor99.pages.dev/",
+                                        "url": "https://slotgacor99.vercel.app/",
                                         "title": "SLOT GACOR MAXWIN",
                                         "description": "Min depo 10k QRIS",
                                     }

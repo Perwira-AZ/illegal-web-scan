@@ -40,6 +40,10 @@ _STATIC_WEB_ASSET_EXT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Ephemeral hosting platforms excluded from intake because operators/hosts frequently flip or
+# redirect them to clean legal sites between submission and judging.
+_EXCLUDED_EPHEMERAL_PLATFORMS = {"pages.dev"}
+
 # Corporate / utility paths on bio-link hub root domains (e.g. beacons.ai/i/blog/..., s.id/docapi)
 _HUB_VENDOR_PATH_RE = re.compile(
     r"^/(?:i|s|cdn-cgi|blog|help|docs|support|about|terms|privacy|privacy-policy|pricing|plans"
@@ -168,6 +172,21 @@ def evaluate_safety_gate(
             do_not_fetch=True,
             do_not_submit=True,
             reason=f"static web asset URL: {path}",
+        )
+
+    # 8. Excluded ephemeral platforms (e.g. *.pages.dev) that frequently redirect to legal sites
+    # before judges inspect them
+    if (
+        norm.hosting_platform in _EXCLUDED_EPHEMERAL_PLATFORMS
+        or norm.host in _EXCLUDED_EPHEMERAL_PLATFORMS
+        or any(norm.host.endswith("." + p) for p in _EXCLUDED_EPHEMERAL_PLATFORMS)
+    ):
+        plat = norm.hosting_platform or norm.registered_domain or norm.host
+        return SafetyVerdict(
+            allow_ingest=False,
+            do_not_fetch=True,
+            do_not_submit=True,
+            reason=f"excluded ephemeral platform ({plat})",
         )
 
     return SafetyVerdict(allow_ingest=True, do_not_fetch=False, do_not_submit=False)

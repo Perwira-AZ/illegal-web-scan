@@ -72,7 +72,7 @@ async def test_serpapi_collector_ingests_and_enforces_quota(db_session, monkeypa
                     {
                         "position": 1,
                         "title": "Slot Gacor Maxwin Hari Ini",
-                        "link": "https://serp-judol88.pages.dev/daftar",
+                        "link": "https://serp-judol88.vercel.app/daftar",
                         "snippet": "Situs toto slot gacor resmi",
                     },
                     {
@@ -98,7 +98,7 @@ async def test_serpapi_collector_ingests_and_enforces_quota(db_session, monkeypa
     assert seen_requests[0].url.params["gl"] == "id"
     assert seen_requests[0].url.params["api_key"] == "test-serp-key"
 
-    target = db_session.execute(select(Target).where(Target.host == "serp-judol88.pages.dev")).scalar_one()
+    target = db_session.execute(select(Target).where(Target.host == "serp-judol88.vercel.app")).scalar_one()
     assert target.first_source == "serpapi"
     run = db_session.execute(select(CollectorRun).where(CollectorRun.collector == "serpapi")).scalar_one()
     assert run.status == "paused_quota" and run.api_units == 1
@@ -314,7 +314,7 @@ async def test_urlscan_caps_single_host_path_spraying_across_runs(db_session):
             for i in range(1, 7)
         ]
         + [
-            {"_id": f"p{i}", "page": {"url": f"https://judol-site-{i}.pages.dev/", "title": "Slot Gacor"}}
+            {"_id": f"p{i}", "page": {"url": f"https://judol-site-{i}.vercel.app/", "title": "Slot Gacor"}}
             for i in range(1, 5)
         ]
     )

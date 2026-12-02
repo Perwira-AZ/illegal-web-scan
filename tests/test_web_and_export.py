@@ -48,7 +48,7 @@ def test_web_app_full_workflow(tmp_path):
     r = client.post(
         "/api/internal/sighting",
         json={
-            "raw_url": "https://toto4d-fresh.pages.dev",
+            "raw_url": "https://toto4d-fresh.vercel.app",
             "collector": "ctstream",
             "category_hint": "gambling",
         },
@@ -61,7 +61,7 @@ def test_web_app_full_workflow(tmp_path):
     # 5. Target detail & manual valid decision
     r = client.get(f"/targets/{tid}")
     assert r.status_code == 200
-    assert "toto4d-fresh.pages.dev" in r.text
+    assert "toto4d-fresh.vercel.app" in r.text
 
     r = client.post(
         f"/targets/{tid}/decide",
@@ -78,7 +78,7 @@ def test_web_app_full_workflow(tmp_path):
     # 6. Export page shows the valid target (and NEVER shows the blocked shell.php)
     r = client.get("/export")
     assert r.status_code == 200
-    assert "https://toto4d-fresh.pages.dev" in r.text
+    assert "https://toto4d-fresh.vercel.app" in r.text
     assert "shell.php" not in r.text
 
     # 7. Create batch, mark submitted, import event status, export write-up CSV
@@ -94,14 +94,14 @@ def test_web_app_full_workflow(tmp_path):
 
     r = client.post(
         "/export/import-status",
-        data={"raw_statuses": "https://toto4d-fresh.pages.dev,valid,verified by judge"},
+        data={"raw_statuses": "https://toto4d-fresh.vercel.app,valid,verified by judge"},
         follow_redirects=False,
     )
     assert r.status_code == 303
 
     r = client.get("/export/writeup.csv")
     assert r.status_code == 200
-    assert "toto4d-fresh.pages.dev" in r.text
+    assert "toto4d-fresh.vercel.app" in r.text
     assert ",valid," in r.text
 
 

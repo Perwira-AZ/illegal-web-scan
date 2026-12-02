@@ -144,15 +144,14 @@ def main(argv: list[str] | None = None) -> None:
     p_preflight = sub.add_parser(
         "preflight-check",
         help=(
-            "Re-probe valid unsubmitted *.pages.dev targets (or --all) to catch redirects to "
-            "legal sites, cleaned pages, and 404/takedowns before submission"
+            "Re-probe valid unsubmitted targets (or a specific --host-suffix) to catch redirects "
+            "to legal sites, cleaned pages, and 404/takedowns before submission"
         ),
     )
     p_preflight.add_argument(
-        "--all",
-        action="store_true",
-        dest="all_targets",
-        help="Check all valid unsubmitted targets instead of *.pages.dev only",
+        "--host-suffix",
+        default=None,
+        help="Optional host suffix filter (e.g. vercel.app or netlify.app); default checks all valid unsubmitted targets",
     )
     p_preflight.add_argument(
         "--enqueue",
@@ -294,14 +293,14 @@ def main(argv: list[str] | None = None) -> None:
 
     elif args.cmd == "preflight-check":
         init_db()
-        pages_dev_only = not args.all_targets
-        scope_label = "*.pages.dev" if pages_dev_only else "all valid unsubmitted"
+        host_suffix = args.host_suffix
+        scope_label = f"*.{host_suffix.lstrip('.')}" if host_suffix else "all valid unsubmitted"
         if args.enqueue or args.dry_run:
             with get_session() as s:
                 if args.enqueue:
                     res = enqueue_preflight_liveness(
                         s,
-                        pages_dev_only=pages_dev_only,
+                        host_suffix=host_suffix,
                         priority=args.priority,
                         dry_run=args.dry_run,
                     )
@@ -309,7 +308,7 @@ def main(argv: list[str] | None = None) -> None:
                         s.rollback()
                     _print_preflight_enqueue_summary(res)
                 else:
-                    matched = query_preflight_targets(s, pages_dev_only=pages_dev_only)
+                    matched = query_preflight_targets(s, host_suffix=host_suffix)
                     s.rollback()
                     print(
                         f"[DRY RUN, nothing changed] Matched {len(matched)} {scope_label} target(s)."
@@ -323,7 +322,7 @@ def main(argv: list[str] | None = None) -> None:
                 counts: Counter[str] = Counter()
                 flagged: list[tuple[int, str, str]] = []
                 with get_session() as s:
-                    targets = query_preflight_targets(s, pages_dev_only=pages_dev_only)
+                    targets = query_preflight_targets(s, host_suffix=host_suffix)
                     total = len(targets)
                     for t in targets:
                         try:
@@ -483,7 +482,7 @@ def _print_recheck_summary(result: dict, *, out, csv_path: str | None) -> None:
 
 def _print_preflight_enqueue_summary(result: dict) -> None:
     label = "DRY RUN, nothing queued" if result["dry_run"] else "APPLIED"
-    scope = "*.pages.dev" if result["scope"] == "pages.dev" else "all valid unsubmitted"
+    scope = "all valid unsubmitted" if result["scope"] == "all" else f"*.{result['scope']}"
     print(
         f"[{label}] Preflight liveness ({scope}, priority={result['priority']}): "
         f"{result['matched']} target(s) matched."

@@ -315,14 +315,14 @@ async def run_worker_loop(
             await asyncio.sleep(poll_interval_s)
 
 
-def run_pages_dev_preflight_job(database_url: str | None = None) -> dict:
-    """Enqueue priority-95 liveness rechecks for all valid unsubmitted *.pages.dev targets."""
+def run_preflight_liveness_job(database_url: str | None = None) -> dict:
+    """Enqueue priority-95 liveness rechecks for all valid unsubmitted targets."""
     with get_session(database_url) as s:
         res = enqueue_preflight_liveness(
-            s, pages_dev_only=True, priority=PREFLIGHT_JOB_PRIORITY, dry_run=False
+            s, host_suffix=None, priority=PREFLIGHT_JOB_PRIORITY, dry_run=False
         )
     logger.info(
-        "Pages.dev preflight liveness queued (priority=%d): matched=%d enqueued=%d boosted=%d already_queued=%d",
+        "Preflight liveness queued (priority=%d): matched=%d enqueued=%d boosted=%d already_queued=%d",
         res["priority"],
         res["matched"],
         res["enqueued"],
@@ -344,19 +344,19 @@ def register_preflight_job(
     if current.tzinfo is None:
         current = current.replace(tzinfo=WIB)
     if current > run_at + timedelta(seconds=PREFLIGHT_MISFIRE_GRACE_S):
-        logger.info("Skipping past *.pages.dev preflight window (%s)", run_at.isoformat())
+        logger.info("Skipping past pre-submission preflight window (%s)", run_at.isoformat())
         return False
     sched.add_job(
-        run_pages_dev_preflight_job,
+        run_preflight_liveness_job,
         "date",
         run_date=run_at,
-        id="pages_dev_preflight",
+        id="submission_preflight_liveness",
         replace_existing=True,
         misfire_grace_time=PREFLIGHT_MISFIRE_GRACE_S,
         kwargs={"database_url": database_url},
     )
     logger.info(
-        "Scheduled *.pages.dev priority preflight liveness at %s (priority=%d)",
+        "Scheduled pre-submission priority preflight liveness at %s (priority=%d)",
         run_at.isoformat(),
         PREFLIGHT_JOB_PRIORITY,
     )

@@ -252,7 +252,7 @@ def test_internal_sighting_requires_token_when_configured(tmp_path, monkeypatch)
     get_settings.cache_clear()
     try:
         client = TestClient(create_app_for(tmp_path))
-        body = {"raw_url": "https://token-test.pages.dev", "collector": "ctstream"}
+        body = {"raw_url": "https://token-test.vercel.app", "collector": "ctstream"}
         assert client.post("/api/internal/sighting", json=body).status_code == 401
         assert client.post("/api/internal/sighting", json=body, headers={"X-Radar-Token": "nope"}).status_code == 401
         ok = client.post("/api/internal/sighting", json=body, headers={"X-Radar-Token": "s3cret"})

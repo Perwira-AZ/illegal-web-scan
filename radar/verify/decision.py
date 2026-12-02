@@ -45,6 +45,7 @@ WEAK_BAND_AUTO_VALID_CONFIDENCE = 0.90
 
 VALID_STATUSES = ("auto_valid", "manual_valid")
 HOLD_STATUSES = ("on_hold", "dead", "auto_rejected", "manual_rejected")
+PAGES_DEV_WAVE = 6
 # Categories whose illegal content can be hidden SEO spam. A phishing or pinjol page that also
 # carries hidden gambling links still shows its own illegal content, so it stays in bulk.
 HIDDEN_CHECK_CATEGORIES = ("gambling", "compromised_site")
@@ -442,12 +443,23 @@ def _single_entry_reason(target: Target) -> str | None:
     return None
 
 
+def is_pages_dev_target(target: Target) -> bool:
+    """True when the target is hosted on Cloudflare Pages (`*.pages.dev`)."""
+    host = (target.host or "").lower().rstrip(".")
+    return (
+        target.hosting_platform == "pages.dev"
+        or host == "pages.dev"
+        or host.endswith(".pages.dev")
+    )
+
+
 def _visibility_matters(target: Target) -> bool:
     """True when the hidden-content check can change this target's wave."""
     return (
         target.verification_status in VALID_STATUSES
         and not target.do_not_submit
         and target.trustpositif_status != "listed"
+        and not is_pages_dev_target(target)
         and target.category in HIDDEN_CHECK_CATEGORIES
         and _single_entry_reason(target) is None
     )
@@ -461,11 +473,15 @@ def plan_wave(
 ) -> WavePlan:
     """Compute `dup_risk`, `priority` and submission `wave` per DESIGN.md §9.
 
-    Wave 3 (single entry with a note) is for pages a judge can't confirm at a glance: cloaked
-    pages, hubs, redirectors, and pages whose illegal content is only in hidden HTML. A page
-    that visibly shows illegal content goes to the bulk waves even if it is a compromised site
-    or also carries hidden SEO spam. When `force_visible=True` (human reviewer explicitly marked
-    `judge_visible=True`), single-entry Wave 3 heuristics are bypassed so it moves to bulk Wave 1/2.
+    - Wave 1 / 2: Core bulk waves (high / low-or-medium duplicate risk).
+    - Wave 3: Single entries with a 140-char note (cloaked, hubs, redirectors, hidden-only HTML).
+    - Wave 4: Adult & Piracy (separate opt-in tab).
+    - Wave 5: Hold (rejected, dead, on_hold, do_not_submit, TrustPositif listed; never exported).
+    - Wave 6: Cloudflare Pages (`*.pages.dev`), isolated so ephemeral deployments can be
+      preflight-checked and submitted separately from core waves.
+
+    When `force_visible=True` (human reviewer explicitly marked `judge_visible=True`), single-entry
+    Wave 3 heuristics are bypassed so non-`pages.dev` targets move to bulk Wave 1/2.
     """
     dup_risk = _dup_risk(target)
     if target.do_not_submit or target.verification_status in HOLD_STATUSES:
@@ -474,6 +490,8 @@ def plan_wave(
         return WavePlan(dup_risk, target.wave, target.priority, "not verified yet")
     if target.trustpositif_status == "listed":
         return WavePlan(dup_risk, 5, Decimal("20"), "hold: already on TrustPositif")
+    if is_pages_dev_target(target):
+        return WavePlan(dup_risk, PAGES_DEV_WAVE, Decimal("75"), "pages.dev wave")
     if target.category in ADULT_PIRACY_CATEGORIES:
         return WavePlan(dup_risk, 4, Decimal("60"), "adult/piracy wave")
     if not force_visible:
@@ -559,7 +577,10 @@ def plan_submission_note(
         if machine_written and not (note in llm_notes and _NOTE_POINTS_TO_SOURCE_RE.search(note)):
             return draft_hidden_content_note(visibility)
         return note
-    if plan.wave == 3:
+    if plan.wave == 3 or (
+        plan.wave == PAGES_DEV_WAVE
+        and (target.cloaking_detected or target.judge_visible is False)
+    ):
         if note:
             return note
         if target.target_type in ("hub_page", "redirector") and not target.cloaking_detected:

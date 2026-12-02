@@ -13,7 +13,7 @@ dorks:
     canonical: 'site:pages.dev ("slot gacor" OR "situs toto" OR "link alternatif" OR "maxwin")'
     category_hint: gambling
     freshness: pm
-    enabled: false
+    enabled: true
   - family: A
     name: "Cloudflare Workers judol"
     canonical: 'site:workers.dev ("slot gacor" OR "togel 4d" OR "rtp live")'
@@ -183,7 +183,7 @@ dorks:
     freshness: pm
   - family: G
     name: "Adult mirror links on free cloud hosts & bio hubs"
-    canonical: '(site:vercel.app OR site:netlify.app OR site:heylink.me OR site:linktr.ee OR site:s.id) ("bokep indo" OR "jav sub indo" OR "simontok" OR "doodstream bokep" OR "pemersatu bangsa")'
+    canonical: '(site:pages.dev OR site:vercel.app OR site:netlify.app OR site:heylink.me OR site:linktr.ee OR site:s.id) ("bokep indo" OR "jav sub indo" OR "simontok" OR "doodstream bokep" OR "pemersatu bangsa")'
     category_hint: adult
     freshness: pm
   - family: G

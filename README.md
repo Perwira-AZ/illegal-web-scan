@@ -75,11 +75,11 @@ sudo docker compose exec web radar harvest-hidden-links --dry-run
 sudo docker compose exec web radar harvest-hidden-links
 ```
 
-**Pre-submission liveness & redirect decay check.** Liveness rechecks detect dead pages (`404`/`410`/`5xx`/platform takedowns), redirects to legal/clean sites (`redirected_clean`), and same-site pages whose illegal content disappeared (`cleaned`), without overwriting manual verdicts. `/export` holds non-live targets back by default (with an inspect toggle), and ephemeral `*.pages.dev` deployments are excluded at Stage 0 intake. To run an on-demand priority liveness sweep manually at any time:
+**Wave 6 (`*.pages.dev`) & pre-submission liveness/redirect check.** Valid `*.pages.dev` targets are isolated in **Wave 6** on `/export?wave=6` (separate from Core Waves 1–3) so volatile Cloudflare Pages deployments can be rechecked and submitted separately. Liveness rechecks detect dead pages (`404`/`410`/`5xx`/Cloudflare takedowns), redirects to legal/clean sites (`redirected_clean`), and same-site pages whose illegal content disappeared (`cleaned`), without overwriting manual verdicts, and `/export` holds non-live targets back by default (with an inspect toggle). The `scheduler` automatically enqueues a priority (`priority=95`) `*.pages.dev` preflight recheck at **Fri 4 Dec 2026 15:00 WIB** (9 hours before submission opens). To preview or trigger it manually at any time:
 ```bash
 sudo docker compose exec web radar preflight-check --dry-run
-sudo docker compose exec web radar preflight-check --enqueue
-sudo docker compose exec web radar preflight-check --host-suffix vercel.app --enqueue
+sudo docker compose exec web radar preflight-check --enqueue       # queue priority-95 *.pages.dev jobs
+sudo docker compose exec web radar preflight-check --all --enqueue # all valid unsubmitted targets
 ```
 
 **Container roles:**

@@ -42,7 +42,8 @@
     <a class="btn {{ 'btn-primary' if wave_filter == '2' else '' }}" href="/export?wave=2{{ nl_qs }}">Wave 2: Low Dup ({{ plan.wave_counts['2'] }})</a>
     <a class="btn {{ 'btn-primary' if wave_filter == '3' else '' }}" href="/export?wave=3{{ nl_qs }}">Wave 3: Singles w/ Notes ({{ plan.wave_counts['3'] }})</a>
     <a class="btn {{ 'btn-amber' if wave_filter == '4' else '' }}" href="/export?wave=4{{ nl_qs }}">Wave 4: Adult &amp; Piracy ({{ plan.wave_counts['4'] }})</a>
-    <a class="btn {{ 'btn-primary' if wave_filter == 'all' else '' }}" href="/export?wave=all{{ nl_qs }}">All W1–W4 ({{ plan.wave_counts.all }})</a>
+    <a class="btn {{ 'btn-purple' if wave_filter == '6' else '' }}" href="/export?wave=6{{ nl_qs }}">Wave 6: pages.dev ({{ plan.wave_counts['6'] }})</a>
+    <a class="btn {{ 'btn-primary' if wave_filter == 'all' else '' }}" href="/export?wave=all{{ nl_qs }}">All Exportable ({{ plan.wave_counts.all }})</a>
   </div>
 </div>
 
@@ -55,7 +56,7 @@
       <div class="row">
         <button type="button" onclick="copyBox('bulkBox{{ loop.index }}')">Copy URLs</button>
         <form method="post" action="/export/batch/create" style="display:inline;">
-          <input type="hidden" name="wave" value="{{ wave_filter if wave_filter in ['1','2','3','4'] else (batch[0].wave or 1) }}">
+          <input type="hidden" name="wave" value="{{ wave_filter if wave_filter in ['1','2','3','4','6'] else (batch[0].wave or 1) }}">
           <input type="hidden" name="mode" value="bulk">
           {% for t in batch %}<input type="hidden" name="target_ids" value="{{ t.id }}">{% endfor %}
           <button type="submit" class="btn-primary">Lock Batch</button>
@@ -120,7 +121,7 @@
         <td>{{ t.submission_note or '(no note — edit on detail page)' }}</td>
         <td>
           <form method="post" action="/export/batch/create">
-            <input type="hidden" name="wave" value="3">
+            <input type="hidden" name="wave" value="{{ t.wave or 3 }}">
             <input type="hidden" name="mode" value="single">
             <input type="hidden" name="target_ids" value="{{ t.id }}">
             <button type="submit">Lock Single</button>

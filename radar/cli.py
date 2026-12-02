@@ -144,14 +144,20 @@ def main(argv: list[str] | None = None) -> None:
     p_preflight = sub.add_parser(
         "preflight-check",
         help=(
-            "Re-probe valid unsubmitted targets (or a specific --host-suffix) to catch redirects "
-            "to legal sites, cleaned pages, and 404/takedowns before submission"
+            "Re-probe valid unsubmitted *.pages.dev targets (or --all / --host-suffix) to catch "
+            "redirects to legal sites, cleaned pages, and 404/takedowns before submission"
         ),
+    )
+    p_preflight.add_argument(
+        "--all",
+        action="store_true",
+        dest="all_targets",
+        help="Check all valid unsubmitted targets instead of *.pages.dev only",
     )
     p_preflight.add_argument(
         "--host-suffix",
         default=None,
-        help="Optional host suffix filter (e.g. vercel.app or netlify.app); default checks all valid unsubmitted targets",
+        help="Optional host suffix filter (default: pages.dev unless --all is passed)",
     )
     p_preflight.add_argument(
         "--enqueue",
@@ -293,7 +299,7 @@ def main(argv: list[str] | None = None) -> None:
 
     elif args.cmd == "preflight-check":
         init_db()
-        host_suffix = args.host_suffix
+        host_suffix = None if args.all_targets else (args.host_suffix or "pages.dev")
         scope_label = f"*.{host_suffix.lstrip('.')}" if host_suffix else "all valid unsubmitted"
         if args.enqueue or args.dry_run:
             with get_session() as s:

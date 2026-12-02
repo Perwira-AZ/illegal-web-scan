@@ -33,8 +33,8 @@
     <label>Wave:
       <select name="wave">
         <option value="">All waves</option>
-        {% for w in ['1','2','3','4','5'] %}
-        <option value="{{ w }}" {{ 'selected' if wave_filter == w else '' }}>Wave {{ w }}</option>
+        {% for w in ['1','2','3','4','5','6'] %}
+        <option value="{{ w }}" {{ 'selected' if wave_filter == w else '' }}>Wave {{ w }}{% if w == '6' %} (pages.dev){% endif %}</option>
         {% endfor %}
       </select>
     </label>

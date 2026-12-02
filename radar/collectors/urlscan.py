@@ -24,6 +24,11 @@ DEFAULT_URLSCAN_QUERIES: list[tuple[str, str, str]] = [
         "gambling",
     ),
     (
+        "jamstack_judol",
+        'page.domain:pages.dev AND page.title:("Slot" OR "Togel" OR "Gacor" OR "RTP") AND date:>now-14d',
+        "gambling",
+    ),
+    (
         "id_brand_phishing",
         'page.title:("BRImo" OR "DANA Kaget" OR "Livin" OR "Bansos") AND NOT page.domain:(bri.co.id OR dana.id OR bankmandiri.co.id OR go.id) AND date:>now-7d',
         "phishing",

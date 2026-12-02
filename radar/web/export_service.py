@@ -12,13 +12,13 @@ from sqlalchemy.orm import Session
 
 from radar.core.normalize import normalize_url, validate_submission_url
 from radar.db.models import SubmissionBatch, Target, utcnow
-from radar.verify.decision import assign_dup_risk_and_wave
+from radar.verify.decision import PAGES_DEV_WAVE, assign_dup_risk_and_wave
 
 MAX_BULK_BATCH_SIZE = 20
 
 
 CORE_WAVES = (1, 2, 3)
-EXPORTABLE_WAVES = (1, 2, 3, 4)
+EXPORTABLE_WAVES = (1, 2, 3, 4, PAGES_DEV_WAVE)
 # Targets whose latest liveness probe confirmed they are dead, parked, errored, redirected to a
 # clean/legal site, or stripped of illegal content. Excluded from default export batches.
 NON_LIVE_EXPORT_STATUSES = ("dead", "error", "parked", "redirected_clean", "cleaned")
@@ -80,8 +80,9 @@ def build_wave_plan(
     """
     Group exportable targets into bulk batches of <=20 and single-entry items with notes.
     When `wave` is None:
-      - `include_adult_piracy=False` (default): Core waves 1-3 only (excludes Wave 4 Adult & Piracy).
-      - `include_adult_piracy=True`: All exportable waves 1-4.
+      - `include_adult_piracy=False` (default): Core waves 1-3 only (excludes Wave 4 Adult & Piracy
+        and Wave 6 Cloudflare Pages).
+      - `include_adult_piracy=True`: All exportable waves (1, 2, 3, 4, 6).
     When `exclude_non_live=True` (default), targets with `liveness` in `NON_LIVE_EXPORT_STATUSES`
     are excluded from ready batches/singles and reported via `non_live_excluded` / `non_live_counts`.
     """
@@ -102,6 +103,7 @@ def build_wave_plan(
         "2": sum(1 for t in all_valid if t.wave == 2),
         "3": sum(1 for t in all_valid if t.wave == 3),
         "4": sum(1 for t in all_valid if t.wave == 4),
+        "6": sum(1 for t in all_valid if t.wave == PAGES_DEV_WAVE),
         "all": len(all_valid),
     }
 

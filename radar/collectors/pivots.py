@@ -13,7 +13,11 @@ from radar.core.intake import ingest_sighting
 from radar.core.normalize import normalize_url
 from radar.core.safety import evaluate_safety_gate
 from radar.db.models import Cluster, Fetch, Pivot, ReferenceList, Target, TargetPivot
-from radar.verify.visibility import extract_hidden_entry_urls, load_fetch_html
+from radar.verify.visibility import (
+    extract_cta_entry_urls,
+    extract_hidden_entry_urls,
+    load_fetch_html,
+)
 
 # Generic CMS favicons that must never be pivoted on (§4.6)
 FAVICON_STOPLIST = {
@@ -24,8 +28,12 @@ FAVICON_STOPLIST = {
 HIDDEN_PIVOT_SOURCES = ("pivot_hidden_link", "pivot_redirect")
 HIDDEN_LINK_MAX_PER_TARGET = 20
 HIDDEN_LINK_MAX_PER_PIVOT = 5
+CTA_PIVOT_SOURCES = ("pivot_direct", "pivot_redirect", "pivot_hidden_link")
+CTA_LINK_MAX_PER_TARGET = 8
+CTA_LINK_MAX_PER_PIVOT = 4
 _HARVEST_BROWSER_PROFILES = ("mobile_direct", "desktop_direct", "mobile_google")
 _HARVEST_TARGET_STATUSES = ("auto_valid", "manual_valid", "needs_manual")
+_CTA_HARVEST_STATUSES = ("auto_valid", "manual_valid")
 
 _BRAND_NUM_RE = re.compile(r"^([a-z]{3,16})(\d{2,4})$")
 _CHEAP_TLDS = ("xyz", "top", "vip", "sbs", "cfd", "lol", "my.id", "biz.id")
@@ -77,6 +85,45 @@ def _link_cluster(session: Session, target: Target, ptype: str, pvalue: str) -> 
     session.flush()
 
 
+def _should_extract_visible_cta(target: Target) -> bool:
+    """Only extract visible Login/Daftar CTA links from confirmed gambling pages (never compromised
+    legitimate sites, and never recursively from targets that themselves came from `pivot_cta`)."""
+    return (
+        target.category == "gambling"
+        and target.target_type != "compromised_path"
+        and target.first_source != "pivot_cta"
+    )
+
+
+def _collect_direct_redirect_urls(target: Target, fetch: Fetch) -> list[str]:
+    """Collect distinct redirect hops, final_url, amphtml, and canonical URLs different from `target`."""
+    raw_candidates: list[str] = []
+    for hop in fetch.redirect_chain or []:
+        u = hop.get("url")
+        if u:
+            raw_candidates.append(str(u))
+    if fetch.final_url:
+        raw_candidates.append(str(fetch.final_url))
+    if fetch.amphtml_url:
+        raw_candidates.append(str(fetch.amphtml_url))
+    if fetch.canonical_url:
+        raw_candidates.append(str(fetch.canonical_url))
+
+    out: list[str] = []
+    seen_keys: set[str] = {target.event_key} if target.event_key else set()
+    for u in raw_candidates:
+        if u == target.submit_url:
+            continue
+        key = normalize_url(u).event_key
+        if not key or key in seen_keys:
+            continue
+        seen_keys.add(key)
+        out.append(u)
+        if len(out) >= 10:
+            break
+    return out
+
+
 def extract_pivots_from_fetch(session: Session, target: Target, fetch: Fetch) -> list[Pivot]:
     """
     Extract pivots from a fetched target (§4.6):
@@ -84,7 +131,8 @@ def extract_pivots_from_fetch(session: Session, target: Target, fetch: Fetch) ->
     - DOM simhash / screenshot phash (template fingerprints)
     - Analytics & chat widget IDs
     - Contact handles (wa.me, t.me)
-    - Redirect hops, canonical, amphtml, and outbound mirror links
+    - Redirect hops, final_url, canonical, amphtml, hidden links, and (for gambling pages) visible
+      Login/Daftar/Link-Alternatif CTA buttons
     Note: NEVER pivot on CDN IPs (§4.6).
     """
     pivots: list[Pivot] = []
@@ -114,31 +162,22 @@ def extract_pivots_from_fetch(session: Session, target: Target, fetch: Fetch) ->
         for ip in target.ips[:2]:
             pivots.append(_upsert_pivot(session, target, "origin_ip", ip))
 
-    # Direct discovery loop: ingest redirect hops, amphtml, canonical, and obvious mirror links
-    direct_urls: list[str] = []
-    for hop in fetch.redirect_chain or []:
-        u = hop.get("url")
-        if u and u != target.submit_url:
-            direct_urls.append(u)
-    if fetch.amphtml_url:
-        direct_urls.append(fetch.amphtml_url)
-    if fetch.canonical_url and fetch.canonical_url != target.submit_url:
-        direct_urls.append(fetch.canonical_url)
-
-    for u in direct_urls[:10]:
+    # Direct discovery loop: ingest redirect hops, final_url, amphtml, and canonical links
+    for u in _collect_direct_redirect_urls(target, fetch):
         ingest_sighting(
             session,
             u,
             collector="pivot_direct",
             source_ref=f"target:{target.id}",
-            context={"parent_target_id": target.id},
+            context={"parent_target_id": target.id, "parent_url": target.submit_url},
             category_hint=target.category,
             priority=55,
         )
 
-    # Hidden HTML links (<a>/<iframe>) and client-side redirects (meta refresh / JS / atob)
+    # Hidden HTML links (<a>/<iframe>), client-side redirects, and visible gambling CTA buttons
     html = load_fetch_html(fetch)
     if html:
+        base_url = fetch.final_url or target.submit_url
         max_hidden = (
             HIDDEN_LINK_MAX_PER_PIVOT
             if target.first_source in HIDDEN_PIVOT_SOURCES
@@ -146,7 +185,7 @@ def extract_pivots_from_fetch(session: Session, target: Target, fetch: Fetch) ->
         )
         hidden_entries = extract_hidden_entry_urls(
             html,
-            base_url=fetch.final_url or target.submit_url,
+            base_url=base_url,
             parent_host=target.host,
             max_urls=max_hidden,
         )
@@ -172,6 +211,35 @@ def extract_pivots_from_fetch(session: Session, target: Target, fetch: Fetch) ->
                 category_hint=child_hint,
                 priority=55,
             )
+
+        if _should_extract_visible_cta(target):
+            max_cta = (
+                CTA_LINK_MAX_PER_PIVOT
+                if target.first_source in CTA_PIVOT_SOURCES
+                else CTA_LINK_MAX_PER_TARGET
+            )
+            cta_entries = extract_cta_entry_urls(
+                html,
+                base_url=base_url,
+                parent_host=target.host,
+                max_urls=max_cta,
+            )
+            for item in cta_entries:
+                ingest_sighting(
+                    session,
+                    item["url"],
+                    collector="pivot_cta",
+                    source_ref=f"target:{target.id}",
+                    context={
+                        "parent_target_id": target.id,
+                        "parent_url": target.submit_url,
+                        "kind": item["source_kind"],
+                        "match_via": item.get("hide_method") or "",
+                        "anchor": item.get("anchor") or "",
+                    },
+                    category_hint="gambling",
+                    priority=55,
+                )
 
     return pivots
 
@@ -348,6 +416,157 @@ def harvest_hidden_links_from_existing(
                         "parent_url": target.submit_url,
                         "kind": item["source_kind"],
                         "hide_method": item.get("hide_method") or "",
+                        "anchor": item.get("anchor") or "",
+                    },
+                    category_hint=child_hint,
+                    priority=55,
+                )
+                status = res.status
+
+            counts[status] += 1
+            if status == "created" and len(samples) < 25:
+                samples.append(
+                    {
+                        "parent_id": target.id,
+                        "parent_url": target.submit_url,
+                        "url": item["url"],
+                        "kind": item["source_kind"],
+                        "hide_method": item.get("hide_method") or "",
+                        "anchor": item.get("anchor") or "",
+                    }
+                )
+
+    return {
+        "dry_run": dry_run,
+        "parents_scanned": len(targets),
+        "parents_with_html": parents_with_html,
+        "parents_with_links": parents_with_links,
+        "urls_found": urls_found,
+        "created": counts.get("created", 0),
+        "existing": counts.get("existing", 0),
+        "social_pivot": counts.get("social_pivot", 0),
+        "sensitive_blocked": counts.get("sensitive_blocked", 0),
+        "skipped": counts.get("skipped_invalid", 0) + counts.get("skipped_excluded", 0),
+        "samples": samples,
+    }
+
+
+def harvest_cta_and_redirect_links(
+    session: Session,
+    *,
+    dry_run: bool = False,
+    limit: int | None = None,
+) -> dict[str, Any]:
+    """Backfill redirect hops (`redirect_chain`/`final_url`) and visible Login/Daftar CTA buttons
+    from already-confirmed (`auto_valid` / `manual_valid`) targets.
+
+    - Redirect hops are harvested from all valid targets (including manually approved targets whose
+      redirects weren't previously pivoted).
+    - Visible Login/Daftar/Link-Alternatif CTA buttons are harvested ONLY from confirmed `gambling`
+      targets (never compromised legitimate sites).
+    """
+    q = (
+        select(Target)
+        .where(
+            Target.verification_status.in_(_CTA_HARVEST_STATUSES),
+            Target.do_not_fetch.is_(False),
+        )
+        .order_by(Target.id.asc())
+    )
+    if limit is not None and limit > 0:
+        q = q.limit(limit)
+    targets = session.execute(q).scalars().all()
+
+    platform_suffixes: set[str] = set()
+    never_submit: set[str] = set()
+    official_brands: set[str] = set()
+    known_event_keys: set[str] = set()
+    if dry_run:
+        platform_suffixes = _ref_set_uncached(session, "platform_suffixes")
+        never_submit = _ref_set_uncached(session, "never_submit")
+        official_brands = _ref_set_uncached(session, "official_brand_domains")
+        known_event_keys = set(session.execute(select(Target.event_key)).scalars().all())
+
+    counts: Counter[str] = Counter()
+    samples: list[dict[str, Any]] = []
+    parents_with_html = 0
+    parents_with_links = 0
+    urls_found = 0
+
+    for target in targets:
+        fetches = _latest_harvest_fetches(session, target)
+        loaded_any = False
+        per_parent: dict[str, dict[str, str]] = {}
+
+        # 1. Auto-redirect hops & final_url from fetches
+        for fetch in fetches:
+            for u in _collect_direct_redirect_urls(target, fetch):
+                if u not in per_parent:
+                    per_parent[u] = {
+                        "url": u,
+                        "source_kind": "redirect_hop",
+                        "hide_method": "http_or_nav_redirect",
+                        "anchor": "",
+                    }
+
+        # 2. Visible Login/Daftar/Link-Alternatif CTA buttons (confirmed gambling pages only)
+        if _should_extract_visible_cta(target):
+            max_cta = (
+                CTA_LINK_MAX_PER_PIVOT
+                if target.first_source in CTA_PIVOT_SOURCES
+                else CTA_LINK_MAX_PER_TARGET
+            )
+            cta_count = 0
+            for fetch in fetches:
+                html = load_fetch_html(fetch)
+                if html is None:
+                    continue
+                loaded_any = True
+                extracted = extract_cta_entry_urls(
+                    html,
+                    base_url=fetch.final_url or target.submit_url,
+                    parent_host=target.host,
+                    max_urls=max_cta - cta_count,
+                )
+                for item in extracted:
+                    if item["url"] not in per_parent:
+                        per_parent[item["url"]] = item
+                        cta_count += 1
+                        if cta_count >= max_cta:
+                            break
+                if cta_count >= max_cta:
+                    break
+
+        if loaded_any:
+            parents_with_html += 1
+        if not per_parent:
+            continue
+
+        parents_with_links += 1
+        for item in per_parent.values():
+            urls_found += 1
+            is_cta = item["source_kind"] == "visible_cta"
+            child_hint = "gambling" if is_cta else target.category
+            if dry_run:
+                status = _preview_ingest_status(
+                    item["url"],
+                    platform_suffixes=platform_suffixes,
+                    never_submit=never_submit,
+                    official_brands=official_brands,
+                    known_event_keys=known_event_keys,
+                    category_hint=child_hint,
+                )
+            else:
+                res = ingest_sighting(
+                    session,
+                    item["url"],
+                    collector="pivot_cta" if is_cta else "pivot_direct",
+                    source_ref=f"target:{target.id}",
+                    context={
+                        "parent_target_id": target.id,
+                        "parent_url": target.submit_url,
+                        "kind": item["source_kind"],
+                        "match_via": item.get("hide_method") or "",
                         "anchor": item.get("anchor") or "",
                     },
                     category_hint=child_hint,

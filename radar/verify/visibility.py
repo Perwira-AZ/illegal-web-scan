@@ -117,6 +117,78 @@ _JS_REDIRECT_RE = re.compile(
     re.IGNORECASE,
 )
 _ATOB_RE = re.compile(r"atob\(\s*[\"']([A-Za-z0-9+/=]{16,})[\"']\s*\)")
+_ONCLICK_URL_RE = re.compile(
+    r"(?:window\s*\.\s*open|location(?:\s*\.\s*(?:href|replace|assign))?)\s*(?:=|\()\s*[\"'`](https?://[^\"'`\s)]+)",
+    re.IGNORECASE,
+)
+# Visible CTA labels on confirmed gambling landing pages (Login, Daftar, Link Alternatif, etc.)
+_CTA_LABEL_RE = re.compile(
+    r"\b(?:login|log\s*in|daftar(?:\s+(?:sekarang|disini|di\s+sini|vip|akun|member|slot|togel|toto|resmi))?"
+    r"|register|sign\s*up|masuk|link\s*alternatif|alternatif|main\s*sekarang|play\s*now"
+    r"|claim\s*bonus|klaim\s*bonus|rtp\s*(?:live|slot)|akses\s*(?:cepat|vip|resmi|login)"
+    r"|situs\s*(?:resmi|utama)|join\s*now|gabung\s*sekarang)\b",
+    re.IGNORECASE,
+)
+_CTA_ATTR_RE = re.compile(
+    r"(?:^|[\s_-])(?:login|daftar|register|signup|link[-_]?alternatif|cta[-_]?(?:btn|link))(?:$|[\s_-])",
+    re.IGNORECASE,
+)
+_GAMBLING_CTA_PATH_RE = re.compile(
+    r"gacor|slot|togel|toto4d|maxwin|judol|sbobet|mahjong|scatter|parlay|zeus|rtp[-_]?live|link[-_]?alternatif",
+    re.IGNORECASE,
+)
+# Third-party infra, chat widgets, social networks, and app stores skipped by CTA extraction.
+# Shorteners and bio-link hubs (e.g. chill.ly, bit.ly, heylink.me, s.id) are intentionally ALLOWED
+# because gambling buttons routinely route through them to the live casino mirror.
+_CTA_NOISE_DOMAINS = frozenset(
+    {
+        "cloudflare.com",
+        "ampproject.org",
+        "google.com",
+        "googleapis.com",
+        "gstatic.com",
+        "googletagmanager.com",
+        "googlesyndication.com",
+        "w3.org",
+        "schema.org",
+        "jsdelivr.net",
+        "cdnjs.cloudflare.com",
+        "unpkg.com",
+        "fontawesome.com",
+        "jquery.com",
+        "bootstrapcdn.com",
+        "gravatar.com",
+        "wordpress.org",
+        "wp.com",
+        "wix.com",
+        "dmca.com",
+        "trustpilot.com",
+        "apple.com",
+        "apps.apple.com",
+        "play.google.com",
+        "tawk.to",
+        "livechatinc.com",
+        "livechat.com",
+        "crisp.chat",
+        "zendesk.com",
+        "intercom.io",
+        "whatsapp.com",
+        "wa.me",
+        "t.me",
+        "telegram.me",
+        "facebook.com",
+        "fb.com",
+        "instagram.com",
+        "tiktok.com",
+        "twitter.com",
+        "x.com",
+        "youtube.com",
+        "youtu.be",
+        "linkedin.com",
+        "github.com",
+        "wikipedia.org",
+    }
+)
 
 _SKIP_TAGS = {"script", "style", "template", "head", "title", "meta", "link"}
 _NON_TEXT_STRINGS = (Comment, CData, ProcessingInstruction, Declaration, Doctype)
@@ -635,6 +707,126 @@ def extract_hidden_entry_urls(
                     }
 
         stack.extend((child, reason, block_illegal) for child in reversed(node.contents))
+
+    return list(found.values())[:max_urls]
+
+
+def _is_cta_noise_host(host: str) -> bool:
+    h = (host or "").lower().rstrip(".")
+    if not h:
+        return True
+    site = registered_domain_of(h)
+    return h in _CTA_NOISE_DOMAINS or site in _CTA_NOISE_DOMAINS or any(
+        h.endswith("." + d) for d in _CTA_NOISE_DOMAINS
+    )
+
+
+def _node_cta_label(node: Tag) -> str:
+    parts = [
+        node.get_text(" ", strip=True),
+        str(node.get("title") or "").strip(),
+        str(node.get("aria-label") or "").strip(),
+    ]
+    for img in node.find_all("img", limit=3):
+        parts.append(_media_text(img))
+    return re.sub(r"\s+", " ", " ".join(p for p in parts if p)).strip()[:200]
+
+
+def _node_cta_attrs(node: Tag) -> str:
+    classes = node.get("class") or []
+    cls_str = " ".join(classes) if isinstance(classes, list) else str(classes)
+    return f"{cls_str} {node.get('id') or ''}".strip()
+
+
+def extract_cta_entry_urls(
+    html: str,
+    *,
+    base_url: str = "",
+    parent_host: str = "",
+    max_urls: int = 8,
+) -> list[dict[str, str]]:
+    """Passively extract visible Login/Daftar/Link-Alternatif CTA links from a confirmed gambling page.
+
+    Reads `<a href>` and `<a/button onclick="window.open(...)/location=...">` straight from saved
+    HTML without clicking anything. Only meant for confirmed `gambling` targets (never compromised
+    legitimate sites, whose visible Login buttons belong to the victim site).
+    """
+    if not html or max_urls <= 0:
+        return []
+    soup = BeautifulSoup(html, "lxml")
+    sheet = _stylesheet_hiding(soup)
+
+    base_host = ""
+    if base_url:
+        try:
+            base_host = (urlsplit(base_url).hostname or "").lower().rstrip(".")
+        except ValueError:
+            base_host = ""
+    same_sites = {
+        registered_domain_of(h)
+        for h in (parent_host.lower().rstrip("."), base_host)
+        if h
+    }
+
+    found: dict[str, dict[str, str]] = {}
+    root = soup.body or soup
+    stack: list[tuple[object, str | None]] = [(child, None) for child in reversed(root.contents)]
+    while stack and len(found) < max_urls:
+        node, inherited = stack.pop()
+        if not isinstance(node, Tag) or node.name in _SKIP_TAGS:
+            continue
+
+        reason = inherited or _element_hide_reason(node, sheet)
+        # Hidden links are already handled by extract_hidden_entry_urls; skip hidden subtrees here.
+        if reason is not None:
+            continue
+
+        if node.name in ("a", "button"):
+            raw_refs: list[str] = []
+            if node.name == "a":
+                href = str(node.get("href") or "").strip()
+                if href:
+                    raw_refs.append(href)
+            onclick = str(node.get("onclick") or "")
+            if onclick:
+                for m in _ONCLICK_URL_RE.finditer(onclick):
+                    raw_refs.append(m.group(1).strip())
+
+            if raw_refs:
+                label = _node_cta_label(node)
+                attrs = _node_cta_attrs(node)
+                label_match = bool(label and (_CTA_LABEL_RE.search(label) or find_terms(label)))
+                attr_match = bool(attrs and _CTA_ATTR_RE.search(attrs))
+
+                for raw_ref in raw_refs:
+                    resolved = _resolve_external_url(raw_ref, base_url=base_url, same_sites=same_sites)
+                    if not resolved:
+                        continue
+                    clean_url, host = resolved
+                    if clean_url in found or _is_cta_noise_host(host):
+                        continue
+                    path = urlsplit(clean_url).path or ""
+                    url_match = bool(
+                        _GAMBLING_HOST_RE.search(host)
+                        or _GAMBLING_BRAND_EXTRACT_RE.search(host)
+                        or _GAMBLING_CTA_PATH_RE.search(path)
+                    )
+                    if label_match or attr_match or url_match:
+                        match_via = (
+                            "cta_label"
+                            if label_match
+                            else ("cta_class" if attr_match else "cta_url")
+                        )
+                        found[clean_url] = {
+                            "url": clean_url,
+                            "source_kind": "visible_cta",
+                            "hide_method": match_via,
+                            "anchor": label,
+                        }
+                        if len(found) >= max_urls:
+                            return list(found.values())
+
+        stack.extend((child, reason) for child in reversed(node.contents))
 
     return list(found.values())[:max_urls]
 

@@ -16,7 +16,10 @@ from radar.collectors.censys import run_censys_collector
 from radar.collectors.crtsh import run_crtsh_collector
 from radar.collectors.feeds import run_feeds_collector
 from radar.collectors.fofa import run_fofa_collector
-from radar.collectors.pivots import harvest_hidden_links_from_existing
+from radar.collectors.pivots import (
+    harvest_cta_and_redirect_links,
+    harvest_hidden_links_from_existing,
+)
 from radar.collectors.serpapi import run_serpapi_collector
 from radar.collectors.urlscan import search_urlscan
 from radar.config import get_settings
@@ -124,6 +127,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     p_harvest.add_argument(
         "--limit", type=int, default=None, help="Maximum number of parent targets to scan"
+    )
+
+    p_cta = sub.add_parser(
+        "harvest-cta-links",
+        help=(
+            "Backfill redirect destinations and visible Login/Daftar/Link-Alternatif CTA button "
+            "links from already-confirmed valid targets (passive HTML scan; no clicking)"
+        ),
+    )
+    p_cta.add_argument(
+        "--dry-run", action="store_true", help="Preview extracted CTA/redirect entries without writing"
+    )
+    p_cta.add_argument(
+        "--limit", type=int, default=None, help="Maximum number of valid parent targets to scan"
     )
 
     p_recheck = sub.add_parser(
@@ -291,6 +308,16 @@ def main(argv: list[str] | None = None) -> None:
         init_db()
         with get_session() as s:
             result = harvest_hidden_links_from_existing(
+                s, dry_run=args.dry_run, limit=args.limit
+            )
+            if args.dry_run:
+                s.rollback()  # belt and braces: a preview must never write
+        _print_harvest_summary(result)
+
+    elif args.cmd == "harvest-cta-links":
+        init_db()
+        with get_session() as s:
+            result = harvest_cta_and_redirect_links(
                 s, dry_run=args.dry_run, limit=args.limit
             )
             if args.dry_run:

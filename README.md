@@ -69,10 +69,12 @@ sudo docker compose exec web radar recheck-rejected
 ```
 It rechecks pages rejected on their keyword score alone and cloaked pages. Pages the AI already called benign, licensed lenders and anything a reviewer rejected stay as they are.
 
-**Harvesting hidden HTML links as new entries.** Newly verified targets automatically extract hidden gambling/piracy `<a href>`/`<iframe>` links and client-side redirect destinations (`meta refresh`, JS `location`, `atob()`) and queue them through the normal intake + Stage 0 safety gate. To backfill links from HTML already saved on disk:
+**Harvesting hidden HTML links & visible gambling CTA buttons as new entries.** Confirmed targets (`auto_valid` and `manual_valid`) automatically extract redirect destinations (`redirect_chain` / `final_url`), hidden gambling/piracy `<a href>`/`<iframe>` links, client-side redirects (`meta refresh`, JS `location`, `atob()`), and — on confirmed gambling pages — visible Login/Daftar/Link-Alternatif CTA button links passively from saved HTML. To backfill from targets already in the DB:
 ```bash
 sudo docker compose exec web radar harvest-hidden-links --dry-run
 sudo docker compose exec web radar harvest-hidden-links
+sudo docker compose exec web radar harvest-cta-links --dry-run
+sudo docker compose exec web radar harvest-cta-links
 ```
 
 **Wave 6 (`*.pages.dev`) & pre-submission liveness/redirect check.** Valid `*.pages.dev` targets are isolated in **Wave 6** on `/export?wave=6` (separate from Core Waves 1–3) so volatile Cloudflare Pages deployments can be rechecked and submitted separately. Liveness rechecks detect dead pages (`404`/`410`/`5xx`/Cloudflare takedowns), redirects to legal/clean sites (`redirected_clean`), and same-site pages whose illegal content disappeared (`cleaned`), without overwriting manual verdicts, and `/export` holds non-live targets back by default (with an inspect toggle). The `scheduler` automatically enqueues a priority (`priority=95`) `*.pages.dev` preflight recheck at **Fri 4 Dec 2026 15:00 WIB** (9 hours before submission opens). To preview or trigger it manually at any time:

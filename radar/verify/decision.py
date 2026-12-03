@@ -324,7 +324,36 @@ def record_manual_decision(
         )
     )
     session.flush()
+
+    # Manually confirmed targets should also trigger pivot extraction (redirect hops, hidden links,
+    # and visible gambling CTA buttons) just like auto_valid targets.
+    if decision == "valid" and target.id is not None:
+        best_fetch = _best_fetch_for_pivots(session, target.id)
+        if best_fetch is not None:
+            from radar.collectors.pivots import extract_pivots_from_fetch
+
+            extract_pivots_from_fetch(session, target, best_fetch)
+
     return target
+
+
+def _best_fetch_for_pivots(session: Session, target_id: int) -> Fetch | None:
+    rows = (
+        session.execute(
+            select(Fetch)
+            .where(Fetch.target_id == target_id, Fetch.error.is_(None))
+            .order_by(Fetch.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    latest_by_profile: dict[str, Fetch] = {}
+    for f in rows:
+        latest_by_profile.setdefault(f.profile, f)
+    for pref in ("mobile_direct", "desktop_direct", "mobile_google", "http_probe"):
+        if pref in latest_by_profile:
+            return latest_by_profile[pref]
+    return rows[0] if rows else None
 
 
 def render_manual_instructions(
@@ -420,6 +449,7 @@ def _dup_risk(target: Target) -> str:
         "ctstream",
         "crtsh",
         "pivot_direct",
+        "pivot_cta",
         "pivot_hidden_link",
         "pivot_redirect",
         "hub_expand",
